@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using System.Buffers.Binary;
+using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -213,6 +214,136 @@ namespace PseudoVR_Server.Network
 
                     break;
                 }
+            }
+        }
+
+        private const int VideoHeaderSize = 28;
+        private const int MaxDatagramSize = 1200;
+        private const int VideoPayloadSize =
+            MaxDatagramSize - VideoHeaderSize;
+
+        private const int MaxVideoFrameSize = 16 * 1024 * 1024;
+
+        public async Task SendVideoFrameAsync(
+            byte[] frame,
+            uint frameId,
+            long timestamp,
+            CancellationToken cancellationToken = default)
+        {
+            if (frame == null)
+                throw new ArgumentNullException(nameof(frame));
+
+            if (frame.Length == 0)
+                return;
+
+            if (frame.Length > MaxVideoFrameSize)
+                throw new ArgumentException(
+                    "Video frame exceeds the maximum allowed size.",
+                    nameof(frame)
+                );
+
+            IPEndPoint? endpoint;
+
+            lock (_sessionLock)
+            {
+                endpoint = _clientEndpoint;
+            }
+
+            if (endpoint == null)
+                throw new InvalidOperationException(
+                    "No authenticated UDP client."
+                );
+
+            int fragmentCount =
+                (frame.Length + VideoPayloadSize - 1) /
+                VideoPayloadSize;
+
+            if (fragmentCount > ushort.MaxValue)
+                throw new InvalidOperationException(
+                    "Too many video fragments."
+                );
+
+            await _sendLock.WaitAsync(cancellationToken);
+
+            try
+            {
+                if (_stopping || _udpClient == null)
+                    throw new InvalidOperationException(
+                        "UDP server is not running."
+                    );
+
+                for (int i = 0; i < fragmentCount; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    int sourceOffset = i * VideoPayloadSize;
+
+                    int payloadLength = Math.Min(
+                        VideoPayloadSize,
+                        frame.Length - sourceOffset
+                    );
+
+                    byte[] packet = new byte[
+                        VideoHeaderSize + payloadLength
+                    ];
+
+                    // Magic: PVR1
+                    packet[0] = (byte)'P';
+                    packet[1] = (byte)'V';
+                    packet[2] = (byte)'R';
+                    packet[3] = (byte)'1';
+
+                    packet[4] = 1; // Protocol version
+                    packet[5] = 0; // Reserved flags
+
+                    BinaryPrimitives.WriteUInt16LittleEndian(
+                        packet.AsSpan(6, 2),
+                        VideoHeaderSize
+                    );
+
+                    BinaryPrimitives.WriteUInt32LittleEndian(
+                        packet.AsSpan(8, 4),
+                        frameId
+                    );
+
+                    BinaryPrimitives.WriteUInt16LittleEndian(
+                        packet.AsSpan(12, 2),
+                        (ushort)i
+                    );
+
+                    BinaryPrimitives.WriteUInt16LittleEndian(
+                        packet.AsSpan(14, 2),
+                        (ushort)fragmentCount
+                    );
+
+                    BinaryPrimitives.WriteUInt32LittleEndian(
+                        packet.AsSpan(16, 4),
+                        (uint)frame.Length
+                    );
+
+                    BinaryPrimitives.WriteInt64LittleEndian(
+                        packet.AsSpan(20, 8),
+                        timestamp
+                    );
+
+                    Buffer.BlockCopy(
+                        frame,
+                        sourceOffset,
+                        packet,
+                        VideoHeaderSize,
+                        payloadLength
+                    );
+
+                    await _udpClient.SendAsync(
+                        packet,
+                        packet.Length,
+                        endpoint
+                    );
+                }
+            }
+            finally
+            {
+                _sendLock.Release();
             }
         }
 

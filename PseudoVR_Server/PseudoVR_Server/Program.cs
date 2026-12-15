@@ -1,6 +1,7 @@
 ﻿
 using PseudoVR_Server.Network;
 using PseudoVR_Server.Network.Capture;
+using PseudoVR_Server.Network.Video;
 using PseudoVR_Server.UI;
 using System.Net;
 
@@ -65,6 +66,8 @@ internal class Program
         }
 
         Console.WriteLine();
+
+        H264EncoderProbe.Run();
         System.Threading.Thread.Sleep(TimeSpan.FromSeconds(5));
 
         var interfaces = NetworkDiscovery.GetActiveInterfaces();
