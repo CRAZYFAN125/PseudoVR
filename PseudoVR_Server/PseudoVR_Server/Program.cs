@@ -1,5 +1,6 @@
 ﻿
 using PseudoVR_Server.Network;
+using PseudoVR_Server.Network.Capture;
 using PseudoVR_Server.UI;
 using System.Net;
 
@@ -9,6 +10,29 @@ internal class Program
 {
     static async Task Main(string[] args)
     {
+        Console.WriteLine();
+        Console.WriteLine("=== Monitor Discovery ===");
+
+        Console.WriteLine(
+            $"Windows Graphics Capture supported: {MonitorCapture.IsSupported()}"
+        );
+
+        var monitors = MonitorCapture.GetMonitors();
+
+        foreach (var monitor in monitors)
+        {
+            string primary = monitor.IsPrimary ? "PRIMARY" : "SECONDARY";
+
+            Console.WriteLine(
+                $"[{monitor.Index}] {monitor.DeviceName} | " +
+                $"{monitor.Width}x{monitor.Height} | " +
+                $"Position: ({monitor.X}, {monitor.Y}) | {primary}"
+            );
+        }
+
+        Console.WriteLine();
+        System.Threading.Thread.Sleep(TimeSpan.FromSeconds(5));
+
         var interfaces = NetworkDiscovery.GetActiveInterfaces();
 
         var choices = new List<(string Label, IPAddress Address)>();
