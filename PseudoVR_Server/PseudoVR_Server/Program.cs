@@ -30,6 +30,40 @@ internal class Program
             );
         }
 
+        if (monitors.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine("=== First Frame Capture Test ===");
+
+            try
+            {
+                string imagePath =
+                    await MonitorCaptureTest.CaptureOnePngAsync(
+                        monitors[0]
+                    );
+
+                Console.WriteLine();
+                Console.WriteLine("Capture completed successfully.");
+                Console.WriteLine($"Image: {imagePath}");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine();
+                Console.WriteLine($"CAPTURE FAILED: {ex}");
+            }
+        }
+
+        Console.WriteLine();
+
+        Console.WriteLine();
+        Console.WriteLine("=== Direct3D 11 Device Test ===");
+
+        using (var d3dDevice = D3D11CaptureDevice.Create())
+        {
+            Console.WriteLine("Native Direct3D 11 device: OK");
+            Console.WriteLine("WinRT IDirect3DDevice: OK");
+        }
+
         Console.WriteLine();
         System.Threading.Thread.Sleep(TimeSpan.FromSeconds(5));
 
