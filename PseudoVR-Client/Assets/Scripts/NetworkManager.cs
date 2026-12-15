@@ -1,0 +1,246 @@
+using System;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading.Tasks;
+using UnityEngine;
+using PseudoVR.Client.Network;
+
+public class NetworkManager : MonoBehaviour
+{
+    [Header("Connection Settings")]
+    [SerializeField] private int serverPort = 5000;
+    [SerializeField] private int udpPort = 5001;
+
+    private IPAddress currentServerAddress;
+
+    private TcpConnection tcp;
+    private UdpConnection udp;
+    private MessageHandler messageHandler;
+
+    private bool isConnecting;
+    private bool tcpConnected;
+    private bool isShuttingDown;
+
+    private TaskCompletionSource<bool> udpHandshake;
+
+    public event Action<string> StatusChanged;
+
+    public async Task<bool> ConnectAsync(string address)
+    {
+        if (isConnecting)
+            return false;
+
+        if (tcpConnected)
+        {
+            SetStatus("Po³¹czenie ju¿ istnieje.");
+            return false;
+        }
+
+        if (!IPAddress.TryParse(address?.Trim(), out IPAddress parsedAddress) ||
+            parsedAddress.AddressFamily != AddressFamily.InterNetwork)
+        {
+            SetStatus("Nieprawid³owy adres IPv4.");
+            return false;
+        }
+
+        isConnecting = true;
+        currentServerAddress = parsedAddress;
+
+        try
+        {
+            udp?.Dispose();
+            udp = null;
+
+            tcp?.Dispose();
+            tcp = null;
+
+            tcp = new TcpConnection();
+            messageHandler = new MessageHandler();
+
+            // TCP events
+            tcp.MessageReceived += OnServerMessage;
+            tcp.Disconnected += OnDisconnected;
+            tcp.ConnectionError += OnConnectionError;
+
+            // Protocol events
+            messageHandler.PongReceived += id =>
+                Debug.Log($"[PROTOCOL] PONG received! ID: {id}");
+
+            messageHandler.TextMessageReceived += message =>
+                Debug.Log($"[SERVER] {message}");
+
+            messageHandler.ProtocolWarning += warning =>
+                Debug.LogWarning($"[PROTOCOL] {warning}");
+
+            // UDP initialization token
+            messageHandler.UdpInitReceived += token =>
+            {
+                Debug.Log("[PROTOCOL] UDP_INIT received!");
+                _ = StartUdpAsync(token);
+            };
+
+            udpHandshake = new TaskCompletionSource<bool>();
+
+            SetStatus("£¹czenie TCP...");
+
+            await tcp.ConnectAsync(currentServerAddress, serverPort);
+
+            tcpConnected = true;
+
+            Debug.Log("[TCP] Connected!");
+            SetStatus("TCP po³¹czone. Inicjalizacja UDP...");
+
+            await SendMessageAsync("HELLO");
+
+            // Czekamy maksymalnie 10 sekund na UDP:ACK.
+            Task timeoutTask = Task.Delay(10000);
+            Task completedTask = await Task.WhenAny(
+                udpHandshake.Task,
+                timeoutTask
+            );
+
+            if (completedTask != udpHandshake.Task)
+            {
+                throw new TimeoutException(
+                    "Przekroczono czas oczekiwania na uwierzytelnienie UDP."
+                );
+            }
+
+            await udpHandshake.Task;
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"[NETWORK] Connection failed: {ex.Message}");
+
+            tcpConnected = false;
+
+            udp?.Dispose();
+            udp = null;
+
+            tcp?.Dispose();
+            tcp = null;
+
+            SetStatus($"B³¹d po³¹czenia: {ex.Message}");
+
+            return false;
+        }
+        finally
+        {
+            isConnecting = false;
+            udpHandshake = null;
+        }
+    }
+
+    private async Task StartUdpAsync(string token)
+    {
+        try
+        {
+            udp?.Dispose();
+            udp = new UdpConnection();
+
+            udp.DatagramReceived += message =>
+            {
+                Debug.Log($"[UDP] Received: {message}");
+
+                if (message == "UDP:ACK")
+                {
+                    Debug.Log("[UDP] Endpoint authenticated!");
+
+                    udpHandshake?.TrySetResult(true);
+
+                    SetStatus("Po³¹czono (TCP + UDP)");
+                }
+            };
+
+            udp.ConnectionError += error =>
+                Debug.LogError($"[UDP] Error: {error}");
+
+            SetStatus("TCP po³¹czone. Uwierzytelnianie UDP...");
+
+            await udp.StartAsync(
+                currentServerAddress,
+                udpPort,
+                token
+            );
+
+            Debug.Log("[UDP] HELLO sent; waiting for ACK.");
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"[UDP] Initialization failed: {ex.Message}");
+
+            udpHandshake?.TrySetException(ex);
+
+            udp?.Dispose();
+            udp = null;
+        }
+    }
+
+    private async void OnServerMessage(string message)
+    {
+        try
+        {
+            await messageHandler.HandleAsync(
+                message,
+                SendMessageAsync
+            );
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"[PROTOCOL] Error: {ex.Message}");
+        }
+    }
+
+    public async Task SendMessageAsync(string message)
+    {
+        if (tcp == null)
+            throw new InvalidOperationException("TCP not initialized.");
+
+        await tcp.SendAsync(message);
+
+        Debug.Log($"[CLIENT] Sent: {message}");
+    }
+
+    private void OnDisconnected()
+    {
+        tcpConnected = false;
+
+        udp?.Dispose();
+        udp = null;
+
+        udpHandshake?.TrySetException(
+            new Exception("Serwer roz³¹czy³ po³¹czenie TCP.")
+        );
+
+        if (!isConnecting && !isShuttingDown)
+            SetStatus("Serwer roz³¹czy³ po³¹czenie.");
+    }
+
+    private void OnConnectionError(Exception ex)
+    {
+        Debug.LogError($"[TCP] Network error: {ex.Message}");
+
+        udpHandshake?.TrySetException(ex);
+
+        if (!isConnecting)
+            SetStatus($"B³¹d TCP: {ex.Message}");
+    }
+
+    private void SetStatus(string status)
+    {
+        Debug.Log($"[STATUS] {status}");
+        StatusChanged?.Invoke(status);
+    }
+
+    private void OnDestroy()
+    {
+        isShuttingDown = true;
+
+        udpHandshake?.TrySetCanceled();
+
+        tcp?.Dispose();
+        udp?.Dispose();
+    }
+}
