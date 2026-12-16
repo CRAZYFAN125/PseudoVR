@@ -27,6 +27,12 @@ public class NetworkManager : MonoBehaviour
 
     private TaskCompletionSource<bool> udpHandshake;
 
+    private float nextVideoStatsLogTime;
+    private long lastVideoDatagrams;
+    private long lastCompletedVideoUnits;
+    private long lastRejectedVideoPackets;
+    private long lastIncompleteVideoUnits;
+
     public event Action<string> StatusChanged;
 
     private void Awake()
@@ -46,6 +52,35 @@ public class NetworkManager : MonoBehaviour
     private void OnVideoPacketReceived(byte[] packet)
     {
         videoPacketReceiver?.ProcessPacket(packet);
+    }
+
+    private void Update()
+    {
+        if (udp == null || videoPacketReceiver == null)
+            return;
+
+        if (Time.unscaledTime < nextVideoStatsLogTime)
+            return;
+
+        nextVideoStatsLogTime = Time.unscaledTime + 2f;
+
+        long datagrams = udp.VideoDatagramsReceived;
+        long completed = videoPacketReceiver.CompletedUnits;
+        long rejected = videoPacketReceiver.RejectedPackets;
+        long incomplete = videoPacketReceiver.IncompleteUnits;
+
+        Debug.Log(
+            $"[VIDEO STATS] Last 2s | " +
+            $"UDP datagrams: +{datagrams - lastVideoDatagrams} | " +
+            $"Completed units: +{completed - lastCompletedVideoUnits} | " +
+            $"Rejected packets: +{rejected - lastRejectedVideoPackets} | " +
+            $"Incomplete units: +{incomplete - lastIncompleteVideoUnits}"
+        );
+
+        lastVideoDatagrams = datagrams;
+        lastCompletedVideoUnits = completed;
+        lastRejectedVideoPackets = rejected;
+        lastIncompleteVideoUnits = incomplete;
     }
 
     private void OnVideoUnitCompleted(uint unitId, long timestamp, byte[] data)
@@ -167,6 +202,12 @@ public class NetworkManager : MonoBehaviour
         {
             udp?.Dispose();
             udp = new UdpConnection();
+
+            nextVideoStatsLogTime = Time.unscaledTime + 2f;
+            lastVideoDatagrams = 0;
+            lastCompletedVideoUnits = videoPacketReceiver?.CompletedUnits ?? 0;
+            lastRejectedVideoPackets = videoPacketReceiver?.RejectedPackets ?? 0;
+            lastIncompleteVideoUnits = videoPacketReceiver?.IncompleteUnits ?? 0;
 
             udp.VideoPacketReceived += OnVideoPacketReceived;
 
