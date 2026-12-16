@@ -232,22 +232,16 @@ internal class Program
             ConsoleLogger.MessageType.Network
         );
 
-        // Prosta konsola wysyłania wiadomości.
-        while (true)
+        // ConsoleManager jest jedynym właścicielem wejścia i wyjścia interaktywnej konsoli.
+        await ConsoleManager.RunCommandLoopAsync(async message =>
         {
-            Console.Write("> ");
-
-            string? message = Console.ReadLine();
-
-            if (message == null ||
-                message.Equals("/exit", StringComparison.OrdinalIgnoreCase))
-            {
-                break;
-            }
+            if (message.Equals("/exit", StringComparison.OrdinalIgnoreCase))
+                return false;
 
             try
             {
                 await server.SendAsync(message);
+
                 ConsoleLogger.Write(
                     $"Sent: {message}",
                     ConsoleLogger.MessageType.Network
@@ -267,9 +261,11 @@ internal class Program
                     ConsoleLogger.MessageType.Error
                 );
             }
-        }
 
-        // Zatrzymujemy pipeline przechwytywania i kodowania.
+            return true;
+        });
+
+        // Zatrzymujemy pipeline przechwytywania i kodowania obrazu.
         captureCancellation.Cancel();
 
         if (captureTask != null)
@@ -277,6 +273,12 @@ internal class Program
 
         await server.StopAsync();
 
-        Console.WriteLine("Server stopped.");
+        ConsoleLogger.Write(
+            "Server stopped.",
+            ConsoleLogger.MessageType.Info
+        );
+
+        // Po zatrzymaniu źródeł zdarzeń opróżniamy ostatnie komunikaty.
+        ConsoleManager.FlushPendingLogs();
     }
 }
