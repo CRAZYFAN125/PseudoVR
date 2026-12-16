@@ -19,7 +19,7 @@ namespace PseudoVR.Client.Network
     {
         [Header("Video")]
         [SerializeField] private int fallbackWidth = 1920;
-        [SerializeField] private int fallbackHeight = 1080;
+        [SerializeField] private int fallbackHeight = 1088;
         [SerializeField] private int maxSamplesPerUpdate = 4;
         [SerializeField] private bool createDisplayAutomatically = true;
 
