@@ -28,6 +28,15 @@ namespace PseudoVR_Server.Network
         public event Action<string>? ConnectionError;
         public event Action<string>? AuthenticationRejected;
 
+        public bool IsClientAuthenticated
+        {
+            get
+            {
+                lock (_sessionLock)
+                    return _clientEndpoint != null;
+            }
+        }
+
         public UdpConnection(IPAddress address, int port)
         {
             _address = address;

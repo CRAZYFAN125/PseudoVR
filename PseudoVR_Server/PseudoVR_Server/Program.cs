@@ -111,11 +111,6 @@ internal class Program
 
         int selectedIndex = menu.Run();
 
-        if (monitors.Count > 0)
-        {
-            MediaFoundationScreenCaptureProbe.Run(monitors[0]);
-        }
-
         if (selectedIndex == -1)
         {
             Console.WriteLine("Selection cancelled.");
@@ -216,6 +211,22 @@ internal class Program
         // Uruchamiamy nasłuchiwanie UDP.
         udpServer.Start();
 
+        // Uruchamiamy ciągłe przechwytywanie i kodowanie obrazu.
+        using var captureCancellation = new CancellationTokenSource();
+
+        Task? captureTask = null;
+
+        if (monitors.Count > 0)
+        {
+            captureTask = Task.Run(() =>
+                MediaFoundationScreenCaptureProbe.Run(
+                    monitors[0],
+                    udpServer,
+                    captureCancellation.Token
+                )
+            );
+        }
+
         ConsoleLogger.Write(
             $"UDP listening on {selectedAddress}:5001",
             ConsoleLogger.MessageType.Network
@@ -257,6 +268,12 @@ internal class Program
                 );
             }
         }
+
+        // Zatrzymujemy pipeline przechwytywania i kodowania.
+        captureCancellation.Cancel();
+
+        if (captureTask != null)
+            await captureTask;
 
         await server.StopAsync();
 
