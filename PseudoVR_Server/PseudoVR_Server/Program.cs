@@ -272,6 +272,7 @@ internal class Program
             await captureTask;
 
         await server.StopAsync();
+        await udpServer.StopAsync();
 
         ConsoleLogger.Write(
             "Server stopped.",
