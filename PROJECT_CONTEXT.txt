@@ -92,14 +92,20 @@ Commits on feature/android-h264-decoder:
 - Keep expensive Media Foundation capture/encoder initialization out of the idle/waiting state where practical.
 - This is a planned change, not implemented or tested yet.
 
-8. CLI LOGGING / OUTPUT INTERLEAVING — OPEN ISSUE
-- User reported that CLI messages/log output can overlap or visually interleave, making the server console look untidy. The issue was mentioned in a separate chat titled "Kosztorys (2)".
-- Relevant server files/classes: Program.cs, FancyConsoleMenu.cs, ConsoleLogger.cs, NetworkDiscovery.cs, Connection.cs, and UdpConnection.cs.
-- ConsoleLogger is the central logging abstraction; FancyConsoleMenu handles the interactive menu. Preserve the CLI approach; do not replace it with a GUI.
-- Exact reproduction details and the precise earlier proposed fix are not available in this hand-off. Inspect the current implementations before editing.
-- Likely areas to investigate (hypotheses, not confirmed root causes): concurrent/asynchronous log calls writing to Console simultaneously; menu prompt/redraw racing with background logs; multi-line messages not being written atomically.
-- Prefer centralizing console writes through a single synchronized logger/queue and coordinating menu redraw with logger output. Avoid holding a lock across awaited operations. Keep log category prefixes and existing severity methods (Log/Warning/Error/Network).
-- Ask the user for a current screenshot or sample of interleaved output if the exact visual failure matters.
+8. CLI LOGGING / OUTPUT INTERLEAVING — PARTIALLY ADDRESSED, STILL OPEN
+- Exact symptom reported in "Kosztorys (2)" (2026-12-15): background output and typed console input collide. Example fragments included:
+  "> /exit Unable..."
+  "nego hosta.."
+  "[CLIENT] Disconnected..."
+  "Server stopped.nected..."
+  A later test showed messages such as "[NET] Client connected/disconnected" and "[i] Received: HELLO"; colors worked, but a log message could still appear on the same line as the "> " prompt.
+- Root cause discussed: Program.cs / the command-reading prompt and asynchronous connection/accept-loop events write to the same console while the user is editing a line. A simple lock around individual Console.WriteLine calls does not preserve the active input line or redraw the prompt.
+- A logging abstraction was introduced/discussed at UI/ConsoleLogger.cs with MessageType, Write(...), formatting/colors and a lock. Its purpose is formatting and atomic log writes; it is not a full terminal/input manager. Existing direct Console.WriteLine calls in Program.cs should be routed through ConsoleLogger.Write(...) rather than duplicated with additional output.
+- After that partial change, log categories/colors and connection events were visible, but prompt-line collision remained. Therefore do not treat ConsoleLogger alone as a complete fix.
+- Planned next architecture: a ConsoleManager as the single owner of console interaction — command input, prompt, queued background log messages, and prompt redraw. Background events enqueue messages; the manager renders them without corrupting the user's current input. Do not hold a lock across await operations.
+- A follow-up diagnostic log was suggested after successful send: log "Sent: {message}" after await server.SendAsync(message), complementing received-message logging. Add only if still useful and not already present.
+- Relevant files/classes to inspect in the current repository before editing: Program.cs, FancyConsoleMenu.cs, ConsoleLogger.cs (also check whether UI/ConsoleLogger.cs is the actual current path), NetworkDiscovery.cs, Connection.cs, and UdpConnection.cs.
+- Preserve the lightweight CLI; do not replace it with a GUI. Check current code because the earlier ConsoleLogger changes may have been reorganized since the original discussion.
 
 9. SERVER FILES / CLIENT FILES
 Server:
