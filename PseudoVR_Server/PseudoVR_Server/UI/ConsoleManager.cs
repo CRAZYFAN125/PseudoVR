@@ -46,12 +46,14 @@ public static class ConsoleManager
         prompt ??= string.Empty;
 
         bool previousCursorVisibility = Console.CursorVisible;
+        bool previousTreatControlCAsInput = Console.TreatControlCAsInput;
         var input = new StringBuilder();
         int cursorIndex = 0;
 
         try
         {
             Console.CursorVisible = true;
+            Console.TreatControlCAsInput = true;
             DrawInputLine(prompt, input, cursorIndex);
 
             while (!cancellationToken.IsCancellationRequested)
@@ -152,6 +154,7 @@ public static class ConsoleManager
         finally
         {
             Console.CursorVisible = previousCursorVisibility;
+            Console.TreatControlCAsInput = previousTreatControlCAsInput;
         }
     }
 
