@@ -1,4 +1,4 @@
-﻿
+﻿#undef DEBUGTESTS
 using PseudoVR_Server.Network;
 using PseudoVR_Server.Network.Capture;
 using PseudoVR_Server.Network.Video;
@@ -31,6 +31,7 @@ internal class Program
             );
         }
 
+#if DEBUGTESTS
         if (monitors.Count > 0)
         {
             Console.WriteLine();
@@ -68,6 +69,7 @@ internal class Program
         Console.WriteLine();
 
         H264EncoderProbe.Run();
+#endif
         System.Threading.Thread.Sleep(TimeSpan.FromSeconds(5));
 
         var interfaces = NetworkDiscovery.GetActiveInterfaces();
@@ -108,6 +110,11 @@ internal class Program
         );
 
         int selectedIndex = menu.Run();
+
+        if (monitors.Count > 0)
+        {
+            MediaFoundationScreenCaptureProbe.Run(monitors[0]);
+        }
 
         if (selectedIndex == -1)
         {

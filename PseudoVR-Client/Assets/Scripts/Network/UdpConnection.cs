@@ -18,6 +18,7 @@ namespace PseudoVR.Client.Network
 
         public event Action<string> DatagramReceived;
         public event Action<string> ConnectionError;
+        public event Action<byte[]> VideoPacketReceived;
 
         /// <summary>
         /// Creates a local UDP socket and starts communication.
@@ -69,9 +70,21 @@ namespace PseudoVR.Client.Network
                     if (!_serverEndpoint.Equals(result.RemoteEndPoint))
                         continue;
 
-                    string message = Encoding.UTF8.GetString(
-                        result.Buffer
-                    );
+                    byte[] datagram = result.Buffer;
+
+                    // Rozpoznawanie binarnych pakietów obrazu PVR1.
+                    if (datagram.Length >= 4 &&
+                        datagram[0] == 'P' &&
+                        datagram[1] == 'V' &&
+                        datagram[2] == 'R' &&
+                        datagram[3] == '1')
+                    {
+                        VideoPacketReceived?.Invoke(datagram);
+                        continue;
+                    }
+
+                    // Pozostałe wiadomości nadal są tekstowe.
+                    string message = Encoding.UTF8.GetString(datagram);
 
                     DatagramReceived?.Invoke(message);
 
