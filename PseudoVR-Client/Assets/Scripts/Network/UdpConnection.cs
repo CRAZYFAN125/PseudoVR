@@ -1,8 +1,9 @@
-﻿
+
 using System;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace PseudoVR.Client.Network
@@ -19,6 +20,11 @@ namespace PseudoVR.Client.Network
         public event Action<string> DatagramReceived;
         public event Action<string> ConnectionError;
         public event Action<byte[]> VideoPacketReceived;
+
+        private long _videoDatagramsReceived;
+
+        public long VideoDatagramsReceived =>
+            Interlocked.Read(ref _videoDatagramsReceived);
 
         /// <summary>
         /// Creates a local UDP socket and starts communication.
@@ -79,6 +85,7 @@ namespace PseudoVR.Client.Network
                         datagram[2] == 'R' &&
                         datagram[3] == '1')
                     {
+                        Interlocked.Increment(ref _videoDatagramsReceived);
                         VideoPacketReceived?.Invoke(datagram);
                         continue;
                     }
