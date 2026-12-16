@@ -1,0 +1,138 @@
+PSEUDOVR — PROJECT CONTEXT
+Last updated: 2026-12-16
+Repository: CRAZYFAN125/PseudoVR
+Working branch: feature/android-h264-decoder
+Unity client: PseudoVR-Client
+Server: PseudoVR_Server
+Purpose: hand-off notes for future development sessions. Read this file before proposing code changes.
+
+1. PROJECT GOAL AND CONSTRAINTS
+- Low-cost "pseudo VR" display for VRChat. The PC runs VRChat in Desktop mode; the phone receives the rendered image and displays it in a headset-style SBS layout.
+- The phone is primarily a display. Keyboard/mouse remain the main controls. Phone gyro/head movement may be added later.
+- Keep CPU/GPU/RAM overhead low. The laptop is constrained: Ryzen 5 4500U with Radeon Graphics, 16 GB RAM, reported 512 MB VRAM. Current VRChat performance is limited, so avoid expensive processing and unnecessary threads/allocations.
+- Phone: Xiaomi Redmi 12C.
+- User prefers a lightweight CLI server, not a desktop GUI.
+- Laptop camera should remain available to VRChat's own hand-tracking functionality.
+- Do not assume full VR runtime support on the laptop.
+
+2. DEVELOPMENT ENVIRONMENT
+- Server: .NET 9.0 Console App, Visual Studio Community 2022.
+- Client: Unity 2022.3.22f1.
+- Unity Scripting Backend: Mono.
+- API Compatibility Level: .NET Standard 2.1.
+- Android is the target platform. Windows Editor is useful for network/reassembly tests, but Android MediaCodec decoding is not available in Windows Editor.
+- Unity C# compatibility is older than modern .NET; avoid file-scoped namespaces and APIs unavailable to the Unity runtime.
+- Android MediaCodec can be accessed initially through AndroidJavaObject/AndroidJavaClass; no custom AAR/Android Studio integration is currently required.
+- Do not ask again for Android Minimum/Target API values unless they become necessary; they were supplied in an earlier session but are not captured in these notes.
+
+3. NETWORK ARCHITECTURE
+- TCP 5000: control/session, HELLO, heartbeat PING/PONG, UDP setup.
+- UDP 5001: video data.
+- Keep control and video traffic separate. Do not interpret binary video packets as UTF-8 text.
+- Available PC interfaces seen during testing: ZeroTier 172.24.122.147, Wi-Fi 10.87.46.164, Loopback 127.0.0.1. The selected interface depends on the test.
+- TCP handshake and heartbeat work.
+- UDP handshake works: server sends UDP_INIT; client replies UDP:HELLO:<token>; server authenticates endpoint and sends ACK. Test datagrams work in both directions.
+- UDP video uses 1200-byte datagrams with a 28-byte PVR1 header and up to 1172 bytes of payload:
+  * bytes 0..3: ASCII PVR1
+  * byte 4: version (1)
+  * byte 5: flags
+  * bytes 6..7: header length, UInt16 little-endian
+  * bytes 8..11: unit/frame ID, UInt32 little-endian
+  * bytes 12..13: fragment index, UInt16 little-endian
+  * bytes 14..15: fragment count, UInt16 little-endian
+  * bytes 16..19: total unit size, UInt32 little-endian
+  * bytes 20..27: timestamp, Int64 little-endian
+- A server-side "sent" count only means SendAsync was called/completed; it does not prove client reception.
+
+4. VIDEO PIPELINE — CURRENT STATUS
+- Capture/conversion/encoding pipeline on Windows Media Foundation: screen capture BGRA -> NV12 -> H.264.
+- Source capture tested at 1920x1080.
+- Encoder input is padded to 1920x1088. NV12 input buffer is 3,133,440 bytes. Unpadded 1920x1080 NV12 is 3,110,400 bytes; BGRA source is 8,294,400 bytes.
+- Encoder library: SharpMediaFoundationInterop 0.4.0.
+- H.264 encoder configured around 2 Mbps and 30 FPS in the probe.
+- Warm encoder timing seen in recent tests: conversion roughly 13–16 ms (occasional higher spikes), encoding roughly 3–4 ms. Capture output has been around 28–30 FPS after warm-up in the latest run. These are observations, not guaranteed performance.
+- Encoder output has produced H.264 Annex B data including SPS. Do not assume every ProcessOutput call necessarily maps to one complete independently decodable frame/access unit without validating the actual output semantics.
+- MediaFoundationScreenCaptureProbe currently sends each byte[] returned by H264EncoderProbe.EncodeFrame as a separate video unit, with a new unit ID; all units emitted for one source timestamp share that timestamp. Verify access-unit boundaries before relying on this design.
+- The current video sender should only run once a client/session is ready; see planned START/STOP behavior below.
+
+5. UNITY CLIENT — CURRENT STATUS
+- H264Decoder.cs exists at Assets/Scripts/Network/Video/H264Decoder.cs.
+- It uses Android MediaCodec (video/avc), parses Annex B and SPS/PPS, queues input samples, reads output Image/YUV_420_888 and converts to RGBA for a Unity Texture2D/RawImage.
+- Decoder fallback height was changed to 1088 to match the padded encoder input. Verify actual SPS dimensions and codec output format on device; fallback values are not a substitute for parsing valid stream metadata.
+- CPU YUV conversion must account for each plane's rowStride and pixelStride. Do not assume tightly packed planes.
+- Surface output/SurfaceTexture plus GPU conversion may be a later optimization; current implementation is a proof-of-concept path.
+- NetworkManager.cs creates/subscribes the H264Decoder and routes completed reassembled video units to EnqueueSample.
+- VideoPacketReceiver.FrameCompleted is invoked from the UDP receive/reassembly context, not Unity's main thread. Do not call Unity Texture/UI APIs directly in that callback; marshal work to Unity Update/main thread.
+- FrameCompleted currently means a fully reassembled PVR1 unit (byte[]), not necessarily a full video frame/access unit.
+- There are four known CS0414 warnings in H264Decoder.cs for assigned-but-unused fields: createDisplayAutomatically, fallbackHeight, fallbackWidth, maxSamplesPerUpdate. They were warnings, not compile errors in the reported Editor test. Re-check current source before changing/removing them.
+
+6. RECENT DIAGNOSTICS ADDED TO THE CLIENT
+Commits on feature/android-h264-decoder:
+- b1110cea8a46d44d881618e581d863f65bf4d7c5 — initial H264Decoder.cs.
+- 436749d13757808f434488d1b1aba4fc6d8dc1eb — NetworkManager integration with decoder and VideoPacketReceiver.
+- a3d78b459be718486dc20bed5a5450afad26ff72 — default decoder height 1088.
+- 9be47cf7ced7ecc134547cadc2d95ea821ca7964 — UDP PVR1 datagram counter in UdpConnection.
+- 348e735697d6b7b685a5818bc06bfa370e85fbb3 — completed/rejected/incomplete unit counters in VideoPacketReceiver.
+- f681bda8d8fe8f050844ab743ffe9455c33d7b61 — NetworkManager logs [VIDEO STATS] every 2 seconds:
+  [VIDEO STATS] Last 2s | UDP datagrams: +... | Completed units: +... | Rejected packets: +... | Incomplete units: +...
+- These diagnostic changes were committed to the working branch, but no Unity compile/runtime test after those commits has yet been confirmed.
+- Interpret counters:
+  * datagrams increase + completed units increase + rejected/incomplete remain 0: transport and reassembly likely work.
+  * datagrams increase but completed units stay 0: inspect header parsing, fragment count/index, and reassembly.
+  * rejected increases: inspect malformed packet/header and PacketRejected details.
+  * incomplete increases: fragments are missing or reassembly timeout/eviction is occurring.
+- Windows Editor can verify UDP reception and reassembly only; it cannot validate Android MediaCodec decoding.
+
+7. SERVER CLI AND CAPTURE CONTROL — PLANNED
+- User wants server to wait before starting screen capture/encoding, instead of capturing continuously from process startup.
+- Preferred design to consider: start CLI, initialize lightweight networking/listeners, wait for an authenticated client/session, then wait for an explicit START command before creating/starting capture and encoder.
+- Add STOP to stop capture/encoding without necessarily disconnecting the client. On reconnect/disconnect, define whether capture stops automatically; safest initial behavior is to stop capture when the controlling client disconnects.
+- START/STOP should travel over the existing TCP control channel, not the UDP video channel.
+- Ensure START is idempotent (repeated START does not create multiple capture loops) and STOP is safe when already stopped.
+- Keep expensive Media Foundation capture/encoder initialization out of the idle/waiting state where practical.
+- This is a planned change, not implemented or tested yet.
+
+8. CLI LOGGING / OUTPUT INTERLEAVING — OPEN ISSUE
+- User reported that CLI messages/log output can overlap or visually interleave, making the server console look untidy. The issue was mentioned in a separate chat titled "Kosztorys (2)".
+- Relevant server files/classes: Program.cs, FancyConsoleMenu.cs, ConsoleLogger.cs, NetworkDiscovery.cs, Connection.cs, and UdpConnection.cs.
+- ConsoleLogger is the central logging abstraction; FancyConsoleMenu handles the interactive menu. Preserve the CLI approach; do not replace it with a GUI.
+- Exact reproduction details and the precise earlier proposed fix are not available in this hand-off. Inspect the current implementations before editing.
+- Likely areas to investigate (hypotheses, not confirmed root causes): concurrent/asynchronous log calls writing to Console simultaneously; menu prompt/redraw racing with background logs; multi-line messages not being written atomically.
+- Prefer centralizing console writes through a single synchronized logger/queue and coordinating menu redraw with logger output. Avoid holding a lock across awaited operations. Keep log category prefixes and existing severity methods (Log/Warning/Error/Network).
+- Ask the user for a current screenshot or sample of interleaved output if the exact visual failure matters.
+
+9. SERVER FILES / CLIENT FILES
+Server:
+- Program.cs — startup/menu orchestration.
+- NetworkDiscovery.cs — network adapter discovery.
+- Connection.cs — TCP connection/session/heartbeat.
+- UdpConnection.cs — UDP endpoint/token and video packet sending.
+- FancyConsoleMenu.cs — interactive CLI menu.
+- ConsoleLogger.cs — categorized console logging.
+- Network/Video/MediaFoundationScreenCaptureProbe.cs — capture/conversion and video loop.
+- Network/Video/H264EncoderProbe.cs — Media Foundation H.264 encoder probe.
+Client:
+- Assets/Scripts/NetworkManager.cs
+- Assets/Scripts/Network/TcpConnection.cs
+- Assets/Scripts/Network/UdpConnection.cs
+- Assets/Scripts/Network/MessageHandler.cs
+- Assets/Scripts/Network/VideoPacketReceiver.cs
+- Assets/Scripts/Network/Video/H264Decoder.cs
+- Assets/Scripts/UI/UI_Manager.cs
+
+10. NEXT RECOMMENDED DEVELOPMENT SEQUENCE
+1. Pull/update local branch feature/android-h264-decoder and compile the Unity project. Do not merge to main.
+2. Run server and Unity Windows Editor client on Loopback; inspect [VIDEO STATS] to confirm datagrams and complete reassemblies.
+3. If reassembly works, build/install Android APK and test MediaCodec on the Redmi 12C. Capture logs for codec initialization, SPS/PPS, output format, dimensions, YUV strides, and first rendered frame.
+4. Validate that each reassembled unit is a valid decoder input/access unit; correct server framing if needed.
+5. Implement TCP START/STOP control and make capture/encoding lifecycle session-aware.
+6. Fix CLI output interleaving by inspecting ConsoleLogger/FancyConsoleMenu and reproducing the issue.
+7. Update this file after each substantial architecture, protocol, or implementation change.
+
+GENERAL WORKING RULES FOR FUTURE SESSIONS
+- Read this file and inspect the current repository code before editing; this document can become stale.
+- Work on feature/android-h264-decoder unless the user explicitly requests another branch.
+- Do not modify main unless explicitly asked.
+- Do not claim code compiles or works unless it has actually been built/tested.
+- Prefer complete, directly usable code when replacing a file, and explain exactly where it belongs.
+- Preserve the user's low-overhead and CLI-only constraints.
