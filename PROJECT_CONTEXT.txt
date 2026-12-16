@@ -135,6 +135,20 @@ Client:
 6. Fix CLI output interleaving by inspecting ConsoleLogger/FancyConsoleMenu and reproducing the issue.
 7. Update this file after each substantial architecture, protocol, or implementation change.
 
+11. GITHUB COLLABORATION WORKFLOW FOR FUTURE CHAT SESSIONS
+- The assistant has confirmed working GitHub connector access to repository CRAZYFAN125/PseudoVR, including reading and writing repository files.
+- At the start of a new development session, read this PROJECT_CONTEXT.txt from the current working branch before suggesting or making code changes.
+- Treat feature/android-h264-decoder as the default working branch. Do not modify main unless the user explicitly authorizes it.
+- Before editing, inspect the current versions of all relevant source files and verify that the paths, APIs, and assumptions in this context document still match the repository. This document is a hand-off aid and may become stale; the current source code takes precedence.
+- Make focused changes that address the agreed task. Avoid unrelated refactors and avoid overwriting newer work.
+- For existing files, fetch the current file content and blob SHA immediately before updating. Use that SHA for the update so an intervening change is not silently overwritten.
+- For new files, verify that the path does not already exist before creating it.
+- After a successful write, report the changed paths, commit SHA, branch, and a concise summary. Link to the changed file(s) where useful.
+- Update this context document after substantial changes to architecture, protocol, project configuration, diagnostics, or implementation status. Record commit IDs when useful.
+- Never claim that code compiles, passes tests, or works at runtime unless the relevant build/test was actually run and its result is known. Clearly distinguish code edits from verified behavior.
+- If a required build or device test cannot be run from the available environment, provide the user with exact local test steps and ask for the resulting errors/logs.
+- Keep a clear distinction between implemented, committed, tested, and merely planned work.
+
 GENERAL WORKING RULES FOR FUTURE SESSIONS
 - Read this file and inspect the current repository code before editing; this document can become stale.
 - Work on feature/android-h264-decoder unless the user explicitly requests another branch.
