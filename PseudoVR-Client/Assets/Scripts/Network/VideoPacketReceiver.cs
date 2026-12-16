@@ -1,6 +1,7 @@
-﻿
+
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace PseudoVR.Client.Network
 {
@@ -30,20 +31,34 @@ namespace PseudoVR.Client.Network
         private readonly Dictionary<uint, PendingFrame> _frames =
             new Dictionary<uint, PendingFrame>();
 
+        private long _completedUnits;
+        private long _rejectedPackets;
+        private long _incompleteUnits;
+
+        public long CompletedUnits => Interlocked.Read(ref _completedUnits);
+        public long RejectedPackets => Interlocked.Read(ref _rejectedPackets);
+        public long IncompleteUnits => Interlocked.Read(ref _incompleteUnits);
+
         public event Action<uint, long, byte[]> FrameCompleted;
         public event Action<string> PacketRejected;
 
         public void ProcessPacket(byte[] packet)
         {
             if (packet == null || packet.Length < HeaderSize)
+            {
+                Reject("Datagram is shorter than the video header.");
                 return;
+            }
 
             // Magic: PVR1
             if (packet[0] != 'P' ||
                 packet[1] != 'V' ||
                 packet[2] != 'R' ||
                 packet[3] != '1')
+            {
+                Reject("Invalid video packet magic.");
                 return;
+            }
 
             if (packet[4] != 1)
             {
@@ -183,6 +198,8 @@ namespace PseudoVR.Client.Network
 
             _frames.Remove(frameId);
 
+            Interlocked.Increment(ref _completedUnits);
+
             FrameCompleted?.Invoke(
                 frameId,
                 timestamp,
@@ -201,7 +218,10 @@ namespace PseudoVR.Client.Network
             }
 
             foreach (uint id in expired)
+            {
                 _frames.Remove(id);
+                Interlocked.Increment(ref _incompleteUnits);
+            }
         }
 
         private void RemoveOldestFrame()
@@ -218,11 +238,13 @@ namespace PseudoVR.Client.Network
                 }
             }
 
-            _frames.Remove(oldestId);
+            if (_frames.Remove(oldestId))
+                Interlocked.Increment(ref _incompleteUnits);
         }
 
         private void Reject(string message)
         {
+            Interlocked.Increment(ref _rejectedPackets);
             PacketRejected?.Invoke(message);
         }
 
@@ -255,6 +277,9 @@ namespace PseudoVR.Client.Network
 
         public void Clear()
         {
+            if (_frames.Count > 0)
+                Interlocked.Add(ref _incompleteUnits, _frames.Count);
+
             _frames.Clear();
         }
     }
