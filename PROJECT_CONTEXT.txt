@@ -102,7 +102,9 @@ Commits on feature/android-h264-decoder:
 - Root cause discussed: Program.cs / the command-reading prompt and asynchronous connection/accept-loop events write to the same console while the user is editing a line. A simple lock around individual Console.WriteLine calls does not preserve the active input line or redraw the prompt.
 - A logging abstraction was introduced/discussed at UI/ConsoleLogger.cs with MessageType, Write(...), formatting/colors and a lock. Its purpose is formatting and atomic log writes; it is not a full terminal/input manager. Existing direct Console.WriteLine calls in Program.cs should be routed through ConsoleLogger.Write(...) rather than duplicated with additional output.
 - After that partial change, log categories/colors and connection events were visible, but prompt-line collision remained. Therefore do not treat ConsoleLogger alone as a complete fix.
-- Planned next architecture: a ConsoleManager as the single owner of console interaction — command input, prompt, queued background log messages, and prompt redraw. Background events enqueue messages; the manager renders them without corrupting the user's current input. Do not hold a lock across await operations.
+- Implemented on feature/android-h264-decoder in commits f9debe90400bfa374ed4c213a79102dc67af762a, 235ea6c3635e59fc2e63259c1e69bd47649b4418, and 0a9fca61cef97ff01fa904a24b77fa261282336a (followed by UDP shutdown fix in the next commit): `UI/ConsoleManager.cs` now owns the interactive command loop and drains a thread-safe queue of log messages; `ConsoleLogger.Write(...)` enqueues instead of writing directly; `ConsoleLogger` retains category/prefix/color formatting; `Program.cs` uses ConsoleManager for command input and flushes queued logs after stopping background services.
+- ConsoleManager implements basic line editing (character insertion, Backspace, Delete, Left/Right, Home/End), Ctrl+C exit, prompt redraw after queued logs, and a short polling delay while waiting for key input. It clips the visible input to one terminal row while preserving the full command buffer.
+- This implementation has been committed but has NOT yet been compiled or run. Validate in the local .NET 9 project. In particular test rapid asynchronous network logs while typing, long commands, narrow terminal widths, Ctrl+C, and shutdown. It currently does not implement command history or multiline input. Avoid any remaining direct Console.Write/WriteLine calls from background event handlers; route them through ConsoleLogger.Write(...).
 - A follow-up diagnostic log was suggested after successful send: log "Sent: {message}" after await server.SendAsync(message), complementing received-message logging. Add only if still useful and not already present.
 - Relevant files/classes to inspect in the current repository before editing: Program.cs, FancyConsoleMenu.cs, ConsoleLogger.cs (also check whether UI/ConsoleLogger.cs is the actual current path), NetworkDiscovery.cs, Connection.cs, and UdpConnection.cs.
 - Preserve the lightweight CLI; do not replace it with a GUI. Check current code because the earlier ConsoleLogger changes may have been reorganized since the original discussion.
@@ -114,7 +116,8 @@ Server:
 - Connection.cs — TCP connection/session/heartbeat.
 - UdpConnection.cs — UDP endpoint/token and video packet sending.
 - FancyConsoleMenu.cs — interactive CLI menu.
-- ConsoleLogger.cs — categorized console logging.
+- ConsoleLogger.cs — categorized console logging and formatting; writes are queued through ConsoleManager.
+- ConsoleManager.cs — single owner of interactive command input, prompt rendering, queued log output and final log flushing.
 - Network/Video/MediaFoundationScreenCaptureProbe.cs — capture/conversion and video loop.
 - Network/Video/H264EncoderProbe.cs — Media Foundation H.264 encoder probe.
 Client:
@@ -132,8 +135,9 @@ Client:
 3. If reassembly works, build/install Android APK and test MediaCodec on the Redmi 12C. Capture logs for codec initialization, SPS/PPS, output format, dimensions, YUV strides, and first rendered frame.
 4. Validate that each reassembled unit is a valid decoder input/access unit; correct server framing if needed.
 5. Implement TCP START/STOP control and make capture/encoding lifecycle session-aware.
-6. Fix CLI output interleaving by inspecting ConsoleLogger/FancyConsoleMenu and reproducing the issue.
-7. Update this file after each substantial architecture, protocol, or implementation change.
+6. Compile the server and test ConsoleManager under asynchronous network logging; fix any compile/runtime issues found.
+7. Check for remaining direct Console writes in background callbacks and route them through ConsoleLogger.
+8. Update this file after each substantial architecture, protocol, or implementation change.
 
 11. GITHUB COLLABORATION WORKFLOW FOR FUTURE CHAT SESSIONS
 - The assistant has confirmed working GitHub connector access to repository CRAZYFAN125/PseudoVR, including reading and writing repository files.
