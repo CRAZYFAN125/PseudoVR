@@ -1,4 +1,3 @@
-﻿
 namespace PseudoVR_Server.UI;
 
 public static class ConsoleLogger
@@ -11,55 +10,59 @@ public static class ConsoleLogger
         Network
     }
 
-    private static readonly object _lock = new();
-
+    /// <summary>
+    /// Adds a log message to the console manager's thread-safe queue.
+    /// This method is safe to call from network/background threads.
+    /// </summary>
     public static void Write(
         string message,
         MessageType type = MessageType.Info)
     {
-        lock (_lock)
+        ConsoleManager.EnqueueLog(message, type);
+    }
+
+    /// <summary>
+    /// Formats a message. Actual console output is owned by ConsoleManager.
+    /// </summary>
+    internal static (string Text, ConsoleColor Color) Format(
+        string message,
+        MessageType type)
+    {
+        switch (type)
         {
-            ConsoleColor oldForeground = Console.ForegroundColor;
-            ConsoleColor oldBackground = Console.BackgroundColor;
+            case MessageType.Warning:
+                return ("[!] " + message, ConsoleColor.Yellow);
 
-            try
-            {
-                string prefix;
+            case MessageType.Error:
+                return ("[ERROR] " + message, ConsoleColor.Red);
 
-                switch (type)
-                {
-                    case MessageType.Info:
-                        prefix = "[i] ";
-                        Console.ForegroundColor = ConsoleColor.Gray;
-                        break;
+            case MessageType.Network:
+                return ("[NET] " + message, ConsoleColor.Cyan);
 
-                    case MessageType.Warning:
-                        prefix = "[!] ";
-                        Console.ForegroundColor = ConsoleColor.Yellow;
-                        break;
+            case MessageType.Info:
+            default:
+                return ("[i] " + message, ConsoleColor.Gray);
+        }
+    }
 
-                    case MessageType.Error:
-                        prefix = "[ERROR] ";
-                        Console.ForegroundColor = ConsoleColor.Red;
-                        break;
+    /// <summary>
+    /// Renders one already-dequeued log entry. Called only by ConsoleManager.
+    /// </summary>
+    internal static void Render(
+        string message,
+        MessageType type)
+    {
+        var formatted = Format(message, type);
+        ConsoleColor previousColor = Console.ForegroundColor;
 
-                    case MessageType.Network:
-                        prefix = "[NET] ";
-                        Console.ForegroundColor = ConsoleColor.Cyan;
-                        break;
-
-                    default:
-                        prefix = "";
-                        break;
-                }
-
-                Console.WriteLine(prefix + message);
-            }
-            finally
-            {
-                Console.ForegroundColor = oldForeground;
-                Console.BackgroundColor = oldBackground;
-            }
+        try
+        {
+            Console.ForegroundColor = formatted.Color;
+            Console.WriteLine(formatted.Text);
+        }
+        finally
+        {
+            Console.ForegroundColor = previousColor;
         }
     }
 }
