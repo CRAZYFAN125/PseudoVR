@@ -36,6 +36,7 @@ namespace PseudoVR.Client.Network
         private byte[] _pps;
         private bool _warnedUnsupportedPlatform;
         private bool _warnedMissingDisplay;
+        private RawImage _rawImage;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         private const string MimeType = "video/avc";
@@ -47,7 +48,6 @@ namespace PseudoVR.Client.Network
         private AndroidJavaObject _codec;
         private AndroidJavaObject _bufferInfo;
         private Texture2D _texture;
-        private RawImage _rawImage;
         private bool _decoderStarted;
         private bool _loggedOutputFormat;
         private int _textureWidth;
