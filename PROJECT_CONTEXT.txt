@@ -70,7 +70,7 @@ Purpose: hand-off notes for future development sessions. Read this file before p
 - H264Decoder no longer creates its own full-screen Canvas/RawImage.
 - NetworkManager exposes a serialized `RawImage videoDisplay` field in the Inspector and passes it to `H264Decoder.SetDisplayTarget(...)` during Awake.
 - Assign the RawImage located inside the second (video) panel to NetworkManager.videoDisplay. Keep the existing connection controls in the first panel; panel activation/visibility remains controlled by the scene/UI.
-- H264Decoder assigns its decoded Texture2D to that RawImage on the first decoded frame. It sets preserveAspect=true and raycastTarget=false.
+- H264Decoder assigns its decoded Texture2D to that RawImage on the first decoded frame. It sets raycastTarget=false. RawImage has no preserveAspect property; use an AspectRatioFitter on the scene object if aspect preservation is needed.
 - The decoder does not destroy the scene's RawImage/GameObject during cleanup; it only detaches and destroys the texture it owns.
 - This change was committed in eb153d9e0bd74e4a807bd80376cd3d512aa1ee2f and NetworkManager hookup/text corrections in 11c5874551c841119abfa354fe4f03d2368cec77 plus follow-up Polish text correction commit 7d1bf528ac0a26d74e9a0854935a23c86cbb31a0 and Unity Editor compile-guard fix 5f48ce1fd74d22fbaf5b5b841d0ab670ab277c7d.
 - Not yet compiled or tested on Android. Confirm the Inspector reference is assigned, then test on the Redmi 12C. Windows Editor still does not decode H.264 and therefore cannot display a real video frame.
@@ -169,3 +169,18 @@ GENERAL WORKING RULES FOR FUTURE SESSIONS
 - Do not claim code compiles or works unless it has actually been built/tested.
 - Prefer complete, directly usable code when replacing a file, and explain exactly where it belongs.
 - Preserve the user's low-overhead and CLI-only constraints.
+
+
+5B. ON-DEVICE DIAGNOSTICS — IMPLEMENTED, AWAITS BUILD/DEVICE TEST
+- Added PseudoVR-Client/Assets/Scripts/Diagnostics/DiagnosticLogger.cs.
+- NetworkManager automatically adds DiagnosticLogger if one is not already attached.
+- DiagnosticLogger captures Unity logs through Application.logMessageReceivedThreaded.
+- All captured Unity logs are appended on the main thread to Application.persistentDataPath/latest.log. The file is reset on application startup and rotated after approximately 2 MB.
+- Warnings, errors, asserts, and exceptions appear in an automatically-created in-app overlay (last six entries).
+- Warning/error entries are forwarded over the existing TCP connection as one-line messages: DIAG|WARN|... or DIAG|ERROR|...
+- Server Program.cs routes these messages into ConsoleLogger. ConsoleLogger now writes its messages to logs/latest.log beside the server executable, as well as the interactive CLI.
+- Server latest.log is reset when the server starts.
+- H264Decoder now logs the first 12 encoded units and their NAL types, warns if SPS/PPS are not found, logs the first queued MediaCodec input, output format, first decoded image dimensions/plane strides, and texture assignment.
+- This is committed on feature/android-h264-decoder, but has NOT been compiled or tested. No claim is made that the white-screen problem is fixed.
+- Client log location on Android: Application.persistentDataPath/latest.log. The exact path is also printed by the logger during startup.
+- Server log location: <server executable directory>/logs/latest.log.
