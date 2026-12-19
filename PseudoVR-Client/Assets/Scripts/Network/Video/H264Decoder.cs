@@ -21,7 +21,6 @@ namespace PseudoVR.Client.Network
         [SerializeField] private int fallbackWidth = 1920;
         [SerializeField] private int fallbackHeight = 1088;
         [SerializeField] private int maxSamplesPerUpdate = 4;
-        [SerializeField] private bool createDisplayAutomatically = true;
 
         private sealed class EncodedSample
         {
@@ -36,6 +35,7 @@ namespace PseudoVR.Client.Network
         private byte[] _sps;
         private byte[] _pps;
         private bool _warnedUnsupportedPlatform;
+        private bool _warnedMissingDisplay;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         private const string MimeType = "video/avc";
@@ -48,7 +48,6 @@ namespace PseudoVR.Client.Network
         private AndroidJavaObject _bufferInfo;
         private Texture2D _texture;
         private RawImage _rawImage;
-        private Canvas _generatedCanvas;
         private bool _decoderStarted;
         private bool _loggedOutputFormat;
         private int _textureWidth;
@@ -70,6 +69,27 @@ namespace PseudoVR.Client.Network
                 Timestamp100Ns = timestamp100Ns,
                 Data = data
             });
+        }
+
+        /// <summary>
+        /// Assigns the RawImage that belongs to the UI created in the Unity scene.
+        /// The target may be inside an inactive panel; it will receive the texture
+        /// as soon as the first decoded frame is available.
+        /// </summary>
+        public void SetDisplayTarget(RawImage target)
+        {
+            _rawImage = target;
+
+            if (_rawImage == null)
+                return;
+
+            _rawImage.raycastTarget = false;
+            _rawImage.preserveAspect = true;
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (_texture != null)
+                _rawImage.texture = _texture;
+#endif
         }
 
         private void Update()
@@ -616,45 +636,19 @@ namespace PseudoVR.Client.Network
                 _textureHeight = height;
             }
 
-            if (_rawImage == null && createDisplayAutomatically)
-            {
-                Canvas canvas = FindObjectOfType<Canvas>();
-
-                if (canvas == null)
-                {
-                    GameObject canvasObject = new GameObject(
-                        "PseudoVR Video Canvas",
-                        typeof(RectTransform),
-                        typeof(Canvas),
-                        typeof(CanvasScaler),
-                        typeof(GraphicRaycaster)
-                    );
-
-                    canvas = canvasObject.GetComponent<Canvas>();
-                    canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-                    _generatedCanvas = canvas;
-                }
-
-                GameObject imageObject = new GameObject(
-                    "PseudoVR Video",
-                    typeof(RectTransform),
-                    typeof(RawImage)
-                );
-
-                imageObject.transform.SetParent(canvas.transform, false);
-
-                RectTransform rect = imageObject.GetComponent<RectTransform>();
-                rect.anchorMin = Vector2.zero;
-                rect.anchorMax = Vector2.one;
-                rect.offsetMin = Vector2.zero;
-                rect.offsetMax = Vector2.zero;
-
-                _rawImage = imageObject.GetComponent<RawImage>();
-                _rawImage.raycastTarget = false;
-            }
-
             if (_rawImage != null)
-                _rawImage.texture = _texture;
+            {
+                if (_rawImage.texture != _texture)
+                    _rawImage.texture = _texture;
+            }
+            else if (!_warnedMissingDisplay)
+            {
+                _warnedMissingDisplay = true;
+                Debug.LogWarning(
+                    "[VIDEO] No RawImage target assigned. " +
+                    "Assign the video RawImage in NetworkManager's Inspector."
+                );
+            }
         }
 
         private static List<byte[]> ExtractAnnexBNals(byte[] data)
@@ -782,14 +776,14 @@ namespace PseudoVR.Client.Network
 #if UNITY_ANDROID && !UNITY_EDITOR
             ReleaseDecoder();
 
+            if (_rawImage != null && _rawImage.texture == _texture)
+                _rawImage.texture = null;
+
             if (_texture != null)
+            {
                 Destroy(_texture);
-
-            if (_rawImage != null)
-                Destroy(_rawImage.gameObject);
-
-            if (_generatedCanvas != null)
-                Destroy(_generatedCanvas.gameObject);
+                _texture = null;
+            }
 #endif
 
             while (_samples.TryDequeue(out _))
