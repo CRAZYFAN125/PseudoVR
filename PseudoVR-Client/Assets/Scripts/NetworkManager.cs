@@ -175,6 +175,7 @@ public class NetworkManager : MonoBehaviour
 
             await udpHandshake.Task;
 
+            videoDisplay.GetComponentInParent<Image>(true).gameObject.SetActive(true);
             return true;
         }
         catch (Exception ex)
@@ -290,6 +291,7 @@ public class NetworkManager : MonoBehaviour
             new Exception("Serwer rozłączył połączenie TCP.")
         );
 
+        videoDisplay.GetComponentInParent<Image>(true).gameObject.SetActive(false);
         if (!isConnecting && !isShuttingDown)
             SetStatus("Serwer rozłączył połączenie.");
     }
