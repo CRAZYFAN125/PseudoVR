@@ -1,5 +1,5 @@
 PSEUDOVR — PROJECT CONTEXT
-Last updated: 2026-12-16
+Last updated: 2026-12-19
 Repository: CRAZYFAN125/PseudoVR
 Working branch: feature/android-h264-decoder
 Unity client: PseudoVR-Client
@@ -65,6 +65,15 @@ Purpose: hand-off notes for future development sessions. Read this file before p
 - VideoPacketReceiver.FrameCompleted is invoked from the UDP receive/reassembly context, not Unity's main thread. Do not call Unity Texture/UI APIs directly in that callback; marshal work to Unity Update/main thread.
 - FrameCompleted currently means a fully reassembled PVR1 unit (byte[]), not necessarily a full video frame/access unit.
 - There are four known CS0414 warnings in H264Decoder.cs for assigned-but-unused fields: createDisplayAutomatically, fallbackHeight, fallbackWidth, maxSamplesPerUpdate. They were warnings, not compile errors in the reported Editor test. Re-check current source before changing/removing them.
+
+5A. UNITY VIDEO UI TARGET — IMPLEMENTED, AWAITS SCENE WIRING/DEVICE TEST
+- H264Decoder no longer creates its own full-screen Canvas/RawImage.
+- NetworkManager exposes a serialized `RawImage videoDisplay` field in the Inspector and passes it to `H264Decoder.SetDisplayTarget(...)` during Awake.
+- Assign the RawImage located inside the second (video) panel to NetworkManager.videoDisplay. Keep the existing connection controls in the first panel; panel activation/visibility remains controlled by the scene/UI.
+- H264Decoder assigns its decoded Texture2D to that RawImage on the first decoded frame. It sets preserveAspect=true and raycastTarget=false.
+- The decoder does not destroy the scene's RawImage/GameObject during cleanup; it only detaches and destroys the texture it owns.
+- This change was committed in eb153d9e0bd74e4a807bd80376cd3d512aa1ee2f and NetworkManager hookup/text corrections in 11c5874551c841119abfa354fe4f03d2368cec77 plus the follow-up Polish text correction commit.
+- Not yet compiled or tested on Android. Confirm the Inspector reference is assigned, then test on the Redmi 12C. Windows Editor still does not decode H.264 and therefore cannot display a real video frame.
 
 6. RECENT DIAGNOSTICS ADDED TO THE CLIENT
 Commits on feature/android-h264-decoder:
