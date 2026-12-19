@@ -84,7 +84,6 @@ namespace PseudoVR.Client.Network
                 return;
 
             _rawImage.raycastTarget = false;
-            _rawImage.preserveAspect = true;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (_texture != null)
