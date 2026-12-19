@@ -72,7 +72,7 @@ Purpose: hand-off notes for future development sessions. Read this file before p
 - Assign the RawImage located inside the second (video) panel to NetworkManager.videoDisplay. Keep the existing connection controls in the first panel; panel activation/visibility remains controlled by the scene/UI.
 - H264Decoder assigns its decoded Texture2D to that RawImage on the first decoded frame. It sets preserveAspect=true and raycastTarget=false.
 - The decoder does not destroy the scene's RawImage/GameObject during cleanup; it only detaches and destroys the texture it owns.
-- This change was committed in eb153d9e0bd74e4a807bd80376cd3d512aa1ee2f and NetworkManager hookup/text corrections in 11c5874551c841119abfa354fe4f03d2368cec77 plus the follow-up Polish text correction commit.
+- This change was committed in eb153d9e0bd74e4a807bd80376cd3d512aa1ee2f and NetworkManager hookup/text corrections in 11c5874551c841119abfa354fe4f03d2368cec77 plus follow-up Polish text correction commit 7d1bf528ac0a26d74e9a0854935a23c86cbb31a0 and Unity Editor compile-guard fix 5f48ce1fd74d22fbaf5b5b841d0ab670ab277c7d.
 - Not yet compiled or tested on Android. Confirm the Inspector reference is assigned, then test on the Redmi 12C. Windows Editor still does not decode H.264 and therefore cannot display a real video frame.
 
 6. RECENT DIAGNOSTICS ADDED TO THE CLIENT
