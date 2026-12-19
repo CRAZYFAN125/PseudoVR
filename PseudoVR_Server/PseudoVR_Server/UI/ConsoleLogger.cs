@@ -72,7 +72,7 @@ public static class ConsoleLogger
 
             string line =
                 $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] " +
-                $"{Format(message, type).Text}{Environment.NewLine}";
+                $"{Format(clean, type).Text}{Environment.NewLine}";
 
             lock (FileLock)
                 File.AppendAllText(_logPath, line, Encoding.UTF8);
