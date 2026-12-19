@@ -155,7 +155,7 @@ public class NetworkManager : MonoBehaviour
             tcpConnected = true;
 
             Debug.Log("[TCP] Connected!");
-            SetStatus("TCP po³¹czone. Inicjalizacja UDP...");
+            SetStatus("TCP połączone. Inicjalizacja UDP...");
 
             await SendMessageAsync("HELLO");
 
@@ -232,7 +232,7 @@ public class NetworkManager : MonoBehaviour
             udp.ConnectionError += error =>
                 Debug.LogError($"[UDP] Error: {error}");
 
-            SetStatus("TCP po³¹czone. Uwierzytelnianie UDP...");
+            SetStatus("TCP połączone. Uwierzytelnianie UDP...");
 
             await udp.StartAsync(
                 currentServerAddress,
