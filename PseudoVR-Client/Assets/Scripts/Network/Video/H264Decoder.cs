@@ -37,6 +37,11 @@ namespace PseudoVR.Client.Network
         private bool _warnedUnsupportedPlatform;
         private bool _warnedMissingDisplay;
         private RawImage _rawImage;
+        private int _diagnosticUnitsSeen;
+        private bool _warnedMissingConfiguration;
+        private bool _loggedFirstQueuedInput;
+        private bool _loggedFirstDecodedImage;
+        private bool _warnedInputQueueFull;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         private const string MimeType = "video/avc";
@@ -139,6 +144,22 @@ namespace PseudoVR.Client.Network
 
                 List<byte[]> nals = ExtractAnnexBNals(sample.Data);
 
+                _diagnosticUnitsSeen++;
+                if (_diagnosticUnitsSeen <= 12)
+                {
+                    Debug.Log(
+                        $"[VIDEO] Input unit {sample.Id}: {sample.Data.Length} bytes; " +
+                        $"NAL types: {DescribeNalTypes(nals)}"
+                    );
+                }
+
+                if (nals.Count == 0)
+                {
+                    Debug.LogWarning(
+                        $"[VIDEO] Unit {sample.Id} contains no Annex-B NAL units."
+                    );
+                }
+
                 for (int i = 0; i < nals.Count; i++)
                 {
                     int type = GetNalType(nals[i]);
@@ -147,6 +168,17 @@ namespace PseudoVR.Client.Network
                         _sps = nals[i];
                     else if (type == 8)
                         _pps = nals[i];
+                }
+
+                if (_sps == null || _pps == null)
+                {
+                    if (_diagnosticUnitsSeen >= 12 && !_warnedMissingConfiguration)
+                    {
+                        _warnedMissingConfiguration = true;
+                        Debug.LogWarning(
+                            "[VIDEO] SPS/PPS configuration was not found in the first 12 units."
+                        );
+                    }
                 }
 
                 if (_sps != null && _pps != null)
@@ -340,6 +372,13 @@ namespace PseudoVR.Client.Network
                 {
                     // Input queue is temporarily full. Drop this real-time sample
                     // instead of blocking the Unity main thread.
+                    if (!_warnedInputQueueFull)
+                    {
+                        _warnedInputQueueFull = true;
+                        Debug.LogWarning(
+                            "[VIDEO] MediaCodec input queue is full; encoded sample dropped."
+                        );
+                    }
                     return;
                 }
 
@@ -398,6 +437,15 @@ namespace PseudoVR.Client.Network
                     presentationTimeUs,
                     0
                 );
+
+                if (!_loggedFirstQueuedInput)
+                {
+                    _loggedFirstQueuedInput = true;
+                    Debug.Log(
+                        $"[VIDEO] First H.264 input queued: {accessUnit.Length} bytes, " +
+                        $"PTS={presentationTimeUs} us."
+                    );
+                }
             }
             catch (Exception ex)
             {
@@ -436,7 +484,16 @@ namespace PseudoVR.Client.Network
                     if (!_loggedOutputFormat)
                     {
                         _loggedOutputFormat = true;
-                        Debug.Log("[VIDEO] MediaCodec output format changed.");
+                        AndroidJavaObject outputFormat = null;
+                        try
+                        {
+                            outputFormat = _codec.Call<AndroidJavaObject>("getOutputFormat");
+                            Debug.Log("[VIDEO] MediaCodec output format: " + outputFormat);
+                        }
+                        finally
+                        {
+                            outputFormat?.Dispose();
+                        }
                     }
 
                     continue;
@@ -539,6 +596,17 @@ namespace PseudoVR.Client.Network
                     planes[i]?.Dispose();
             }
 
+            if (!_loggedFirstDecodedImage)
+            {
+                _loggedFirstDecodedImage = true;
+                Debug.Log(
+                    $"[VIDEO] First decoded image: {width}x{height}; " +
+                    $"Y stride={rowStrides[0]}/{pixelStrides[0]}, " +
+                    $"U stride={rowStrides[1]}/{pixelStrides[1]}, " +
+                    $"V stride={rowStrides[2]}/{pixelStrides[2]}."
+                );
+            }
+
             byte[] rgba = ConvertYuv420ToRgba(
                 width,
                 height,
@@ -638,7 +706,10 @@ namespace PseudoVR.Client.Network
             if (_rawImage != null)
             {
                 if (_rawImage.texture != _texture)
+                {
                     _rawImage.texture = _texture;
+                    Debug.Log("[VIDEO] Decoded texture assigned to RawImage.");
+                }
             }
             else if (!_warnedMissingDisplay)
             {
@@ -718,6 +789,18 @@ namespace PseudoVR.Client.Network
 
             startCodeLength = 0;
             return -1;
+        }
+
+        private static string DescribeNalTypes(List<byte[]> nals)
+        {
+            if (nals == null || nals.Count == 0)
+                return "none";
+
+            var types = new List<string>();
+            for (int i = 0; i < nals.Count; i++)
+                types.Add(GetNalType(nals[i]).ToString());
+
+            return string.Join(",", types.ToArray());
         }
 
         private static int GetNalType(byte[] nal)

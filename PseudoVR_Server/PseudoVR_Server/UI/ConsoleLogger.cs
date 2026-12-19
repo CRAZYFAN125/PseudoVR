@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace PseudoVR_Server.UI;
 
 public static class ConsoleLogger
@@ -10,15 +12,75 @@ public static class ConsoleLogger
         Network
     }
 
+    private static readonly object FileLock = new();
+    private static string? _logPath;
+
     /// <summary>
-    /// Adds a log message to the console manager's thread-safe queue.
-    /// This method is safe to call from network/background threads.
+    /// Starts a fresh latest.log for this server session.
+    /// </summary>
+    public static void Initialize()
+    {
+        try
+        {
+            string directory = Path.Combine(
+                AppContext.BaseDirectory,
+                "logs"
+            );
+
+            Directory.CreateDirectory(directory);
+            _logPath = Path.Combine(directory, "latest.log");
+
+            lock (FileLock)
+            {
+                File.WriteAllText(
+                    _logPath,
+                    "=== PseudoVR server log ===" + Environment.NewLine,
+                    Encoding.UTF8
+                );
+            }
+        }
+        catch
+        {
+            _logPath = null;
+        }
+    }
+
+    /// <summary>
+    /// Adds a log message to the console manager's thread-safe queue
+    /// and appends it to the server's latest.log file.
     /// </summary>
     public static void Write(
         string message,
         MessageType type = MessageType.Info)
     {
+        message ??= string.Empty;
+
+        WriteFile(message, type);
         ConsoleManager.EnqueueLog(message, type);
+    }
+
+    private static void WriteFile(string message, MessageType type)
+    {
+        if (_logPath == null)
+            return;
+
+        try
+        {
+            string clean = message
+                .Replace("\r", " ")
+                .Replace("\n", " | ");
+
+            string line =
+                $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] " +
+                $"{Format(clean, type).Text}{Environment.NewLine}";
+
+            lock (FileLock)
+                File.AppendAllText(_logPath, line, Encoding.UTF8);
+        }
+        catch
+        {
+            // Logging must not interrupt networking or capture.
+        }
     }
 
     /// <summary>

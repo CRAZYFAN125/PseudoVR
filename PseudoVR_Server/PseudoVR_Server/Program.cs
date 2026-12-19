@@ -11,6 +11,8 @@ internal class Program
 {
     static async Task Main(string[] args)
     {
+        ConsoleLogger.Initialize();
+
         Console.WriteLine();
         Console.WriteLine("=== Monitor Discovery ===");
 
@@ -168,10 +170,29 @@ internal class Program
         };
 
         server.MessageReceived += message =>
-            ConsoleLogger.Write(
-                $"Received: {message}",
-                ConsoleLogger.MessageType.Info
-            );
+        {
+            if (message.StartsWith("DIAG|WARN|", StringComparison.Ordinal))
+            {
+                ConsoleLogger.Write(
+                    "CLIENT WARNING: " + message.Substring("DIAG|WARN|".Length),
+                    ConsoleLogger.MessageType.Warning
+                );
+            }
+            else if (message.StartsWith("DIAG|ERROR|", StringComparison.Ordinal))
+            {
+                ConsoleLogger.Write(
+                    "CLIENT ERROR: " + message.Substring("DIAG|ERROR|".Length),
+                    ConsoleLogger.MessageType.Error
+                );
+            }
+            else
+            {
+                ConsoleLogger.Write(
+                    $"Received: {message}",
+                    ConsoleLogger.MessageType.Info
+                );
+            }
+        };
 
         server.ConnectionError += error =>
             ConsoleLogger.Write(
