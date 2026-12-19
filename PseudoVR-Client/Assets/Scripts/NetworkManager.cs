@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.UI;
 using PseudoVR.Client.Network;
+using PseudoVR.Client.Diagnostics;
 
 public class NetworkManager : MonoBehaviour
 {
@@ -22,6 +23,7 @@ public class NetworkManager : MonoBehaviour
     [SerializeField] private H264Decoder videoDecoder;
     [SerializeField] private RawImage videoDisplay;
     private VideoPacketReceiver videoPacketReceiver;
+    private DiagnosticLogger diagnosticLogger;
 
     private bool isConnecting;
     private bool tcpConnected;
@@ -39,6 +41,12 @@ public class NetworkManager : MonoBehaviour
 
     private void Awake()
     {
+        diagnosticLogger = GetComponent<DiagnosticLogger>();
+        if (diagnosticLogger == null)
+            diagnosticLogger = gameObject.AddComponent<DiagnosticLogger>();
+
+        diagnosticLogger.DiagnosticRaised += OnDiagnosticRaised;
+
         if (videoDecoder == null)
             videoDecoder = GetComponent<H264Decoder>();
 
@@ -90,6 +98,27 @@ public class NetworkManager : MonoBehaviour
     private void OnVideoUnitCompleted(uint unitId, long timestamp, byte[] data)
     {
         videoDecoder?.EnqueueSample(unitId, timestamp, data);
+    }
+
+    private void OnDiagnosticRaised(string level, string message)
+    {
+        if (!tcpConnected || tcp == null)
+            return;
+
+        _ = SendDiagnosticAsync(level, message);
+    }
+
+    private async Task SendDiagnosticAsync(string level, string message)
+    {
+        try
+        {
+            // Single-line diagnostic protocol; payload is already sanitized.
+            await tcp.SendAsync($"DIAG|{level}|{message}");
+        }
+        catch
+        {
+            // Diagnostics must never create another error or interrupt video.
+        }
     }
 
     public async Task<bool> ConnectAsync(string address)
@@ -313,6 +342,9 @@ public class NetworkManager : MonoBehaviour
     private void OnDestroy()
     {
         isShuttingDown = true;
+
+        if (diagnosticLogger != null)
+            diagnosticLogger.DiagnosticRaised -= OnDiagnosticRaised;
 
         udpHandshake?.TrySetCanceled();
 
