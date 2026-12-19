@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.UI;
 using PseudoVR.Client.Network;
 
 public class NetworkManager : MonoBehaviour
@@ -19,6 +20,7 @@ public class NetworkManager : MonoBehaviour
 
     [Header("Video")]
     [SerializeField] private H264Decoder videoDecoder;
+    [SerializeField] private RawImage videoDisplay;
     private VideoPacketReceiver videoPacketReceiver;
 
     private bool isConnecting;
@@ -42,6 +44,8 @@ public class NetworkManager : MonoBehaviour
 
         if (videoDecoder == null)
             videoDecoder = gameObject.AddComponent<H264Decoder>();
+
+        videoDecoder.SetDisplayTarget(videoDisplay);
 
         videoPacketReceiver = new VideoPacketReceiver();
         videoPacketReceiver.FrameCompleted += OnVideoUnitCompleted;
@@ -95,14 +99,14 @@ public class NetworkManager : MonoBehaviour
 
         if (tcpConnected)
         {
-            SetStatus("Po³¹czenie ju¿ istnieje.");
+            SetStatus("Połączenie już istnieje.");
             return false;
         }
 
         if (!IPAddress.TryParse(address?.Trim(), out IPAddress parsedAddress) ||
             parsedAddress.AddressFamily != AddressFamily.InterNetwork)
         {
-            SetStatus("Nieprawid³owy adres IPv4.");
+            SetStatus("Nieprawidłowy adres IPv4.");
             return false;
         }
 
@@ -144,7 +148,7 @@ public class NetworkManager : MonoBehaviour
 
             udpHandshake = new TaskCompletionSource<bool>();
 
-            SetStatus("£¹czenie TCP...");
+            SetStatus("Łączenie TCP...");
 
             await tcp.ConnectAsync(currentServerAddress, serverPort);
 
@@ -185,7 +189,7 @@ public class NetworkManager : MonoBehaviour
             tcp?.Dispose();
             tcp = null;
 
-            SetStatus($"B³¹d po³¹czenia: {ex.Message}");
+            SetStatus($"Błąd połączenia: {ex.Message}");
 
             return false;
         }
@@ -221,7 +225,7 @@ public class NetworkManager : MonoBehaviour
 
                     udpHandshake?.TrySetResult(true);
 
-                    SetStatus("Po³¹czono (TCP + UDP)");
+                    SetStatus("Połączono (TCP + UDP)");
                 }
             };
 
@@ -283,11 +287,11 @@ public class NetworkManager : MonoBehaviour
         videoPacketReceiver?.Clear();
 
         udpHandshake?.TrySetException(
-            new Exception("Serwer roz³¹czy³ po³¹czenie TCP.")
+            new Exception("Serwer rozłączył połączenie TCP.")
         );
 
         if (!isConnecting && !isShuttingDown)
-            SetStatus("Serwer roz³¹czy³ po³¹czenie.");
+            SetStatus("Serwer rozłączył połączenie.");
     }
 
     private void OnConnectionError(Exception ex)
@@ -297,7 +301,7 @@ public class NetworkManager : MonoBehaviour
         udpHandshake?.TrySetException(ex);
 
         if (!isConnecting)
-            SetStatus($"B³¹d TCP: {ex.Message}");
+            SetStatus($"Błąd TCP: {ex.Message}");
     }
 
     private void SetStatus(string status)
