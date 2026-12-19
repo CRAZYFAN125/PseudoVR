@@ -211,6 +211,8 @@ namespace PseudoVR.Client.Diagnostics
                 typeof(GraphicRaycaster)
             );
 
+            canvasObject.transform.SetParent(transform, false);
+
             Canvas canvas = canvasObject.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 32000;
