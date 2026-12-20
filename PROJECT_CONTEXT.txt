@@ -184,3 +184,13 @@ GENERAL WORKING RULES FOR FUTURE SESSIONS
 - This is committed on feature/android-h264-decoder, but has NOT been compiled or tested. No claim is made that the white-screen problem is fixed.
 - Client log location on Android: Application.persistentDataPath/latest.log. The exact path is also printed by the logger during startup.
 - Server log location: <server executable directory>/logs/latest.log.
+
+
+5C. MEDIACODEC JNI BYTEBUFFER FIX — COMMITTED, AWAITS DEVICE TEST
+- Test logs from 2026-12-20 show UDP video datagrams reached H264Decoder and the decoder proceeded to MediaCodec input queueing.
+- The concrete runtime failure was Java NoSuchMethodError for ByteBuffer.clear() called as a void-returning JNI method. ByteBuffer.clear() returns a buffer object; the same return-signature concern applies to put() and get().
+- H264Decoder now avoids calling clear() on the freshly dequeued MediaCodec input buffer, uses object-returning JNI calls for ByteBuffer.put/get, and converts managed byte[] to sbyte[] for Java byte[] parameters to avoid Unity's obsolete Byte[] JNI warnings.
+- Output plane bytes are copied from the temporary sbyte[] back into managed byte[] before YUV conversion.
+- Commits: 992d6cf21d43856b8f695d7a53731ca977e45292 and 987a9365280e990aecc062a63a69a4ca7c531f46.
+- NOT compiled or tested on Android yet. The fix is based on the observed JNI signature error; verify with a fresh APK.
+- The earlier warning about SPS/PPS not being found in the first 12 units does not prove a permanent configuration failure: the subsequent StartDecoder JNI calls show that SPS/PPS were found later. Inspect the phone's latest.log NAL-type entries to determine when.
