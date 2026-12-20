@@ -302,12 +302,12 @@ namespace PseudoVR.Client.Network
 
                 spsBuffer = byteBufferClass.CallStatic<AndroidJavaObject>(
                     "wrap",
-                    AddAnnexBStartCode(_sps)
+                    ToJavaByteArray(AddAnnexBStartCode(_sps))
                 );
 
                 ppsBuffer = byteBufferClass.CallStatic<AndroidJavaObject>(
                     "wrap",
-                    AddAnnexBStartCode(_pps)
+                    ToJavaByteArray(AddAnnexBStartCode(_pps))
                 );
 
                 format.Call("setByteBuffer", "csd-0", spsBuffer);
@@ -398,8 +398,9 @@ namespace PseudoVR.Client.Network
                     return;
                 }
 
-                inputBuffer.Call("clear");
-
+                // MediaCodec returns a cleared input buffer with position 0.
+                // Do not call clear() as a void JNI method: ByteBuffer.clear()
+                // returns a ByteBuffer object.
                 int capacity = inputBuffer.Call<int>("capacity");
 
                 if (accessUnit.Length > capacity)
@@ -422,8 +423,19 @@ namespace PseudoVR.Client.Network
                     return;
                 }
 
-                inputBuffer.Call("put", accessUnit);
-                inputBuffer.Dispose();
+                AndroidJavaObject writtenBuffer = null;
+                try
+                {
+                    writtenBuffer = inputBuffer.Call<AndroidJavaObject>(
+                        "put",
+                        ToJavaByteArray(accessUnit)
+                    );
+                }
+                finally
+                {
+                    writtenBuffer?.Dispose();
+                    inputBuffer.Dispose();
+                }
 
                 // Media Foundation timestamps are in 100 ns units;
                 // MediaCodec expects microseconds.
@@ -581,13 +593,20 @@ namespace PseudoVR.Client.Network
                     int remaining = buffer.Call<int>("remaining");
                     planeData[i] = new byte[remaining];
 
-                    buffer.Call<AndroidJavaObject>(
-                        "get",
-                        planeData[i]
-                    );
-
-                    buffer.Dispose();
-                    plane.Dispose();
+                    AndroidJavaObject readBuffer = null;
+                    try
+                    {
+                        readBuffer = buffer.Call<AndroidJavaObject>(
+                            "get",
+                            ToJavaByteArray(planeData[i])
+                        );
+                    }
+                    finally
+                    {
+                        readBuffer?.Dispose();
+                        buffer.Dispose();
+                        plane.Dispose();
+                    }
                 }
             }
             finally
@@ -808,6 +827,16 @@ namespace PseudoVR.Client.Network
             return nal == null || nal.Length == 0
                 ? -1
                 : nal[0] & 0x1F;
+        }
+
+        private static sbyte[] ToJavaByteArray(byte[] data)
+        {
+            if (data == null)
+                return null;
+
+            sbyte[] result = new sbyte[data.Length];
+            Buffer.BlockCopy(data, 0, result, 0, data.Length);
+            return result;
         }
 
         private static byte[] AddAnnexBStartCode(byte[] nal)
