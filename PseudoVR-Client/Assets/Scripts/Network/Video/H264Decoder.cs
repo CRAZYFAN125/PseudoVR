@@ -593,12 +593,21 @@ namespace PseudoVR.Client.Network
                     int remaining = buffer.Call<int>("remaining");
                     planeData[i] = new byte[remaining];
 
+                    sbyte[] signedPlaneData = ToJavaByteArray(planeData[i]);
                     AndroidJavaObject readBuffer = null;
                     try
                     {
                         readBuffer = buffer.Call<AndroidJavaObject>(
                             "get",
-                            ToJavaByteArray(planeData[i])
+                            signedPlaneData
+                        );
+
+                        Buffer.BlockCopy(
+                            signedPlaneData,
+                            0,
+                            planeData[i],
+                            0,
+                            signedPlaneData.Length
                         );
                     }
                     finally
