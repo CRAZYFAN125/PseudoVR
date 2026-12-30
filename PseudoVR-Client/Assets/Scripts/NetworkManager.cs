@@ -60,7 +60,10 @@ public class NetworkManager : MonoBehaviour
         videoPacketReceiver = new VideoPacketReceiver();
         videoPacketReceiver.FrameCompleted += OnVideoUnitCompleted;
         videoPacketReceiver.PacketRejected += message =>
+        {
+            videoDecoder?.NotifyInvalidPacket();
             Debug.LogWarning($"[VIDEO] Packet rejected: {message}");
+        };
     }
 
     private void OnVideoPacketReceived(byte[] packet)
