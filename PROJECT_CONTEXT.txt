@@ -217,3 +217,5 @@ GENERAL WORKING RULES FOR FUTURE SESSIONS
 - Follow-up commit 2dffa49e55a75cdb9ad5bdb4c4a90ebccb47acd0 resets MediaCodec, cached SPS/PPS, startup buffering and the owned Texture2D on a transport disconnect. This prevents a reconnect from reusing stale decoder configuration or leaving an old frame displayed.
 
 - Follow-up commit 775aa00d0a86775784cc48ae7285fdbebd0f9f55 colors MediaCodec output/read failures dark red in the diagnostic RawImage targets.
+
+- Follow-up commits 2faeab5f6e03dcacd9d596572bc663a7002501d3 and 8b3eaf7ad2f2e1196ec9f64abd16727409910f48 add a NetworkManager Inspector option `sourceIsSideBySide` (default false). With false, both RawImages show the complete same decoded frame (mono duplicated into the two display panels). With true, the left and right targets crop the corresponding halves of an already-SBS source frame. This avoids incorrectly cropping a normal mono desktop capture.
