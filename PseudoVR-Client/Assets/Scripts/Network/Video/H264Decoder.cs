@@ -38,6 +38,7 @@ namespace PseudoVR.Client.Network
         private bool _warnedMissingDisplay;
         private RawImage _leftRawImage;
         private RawImage _rightRawImage;
+        private bool _splitSbsTexture;
         private int _diagnosticUnitsSeen;
         private bool _warnedMissingConfiguration;
         private bool _loggedFirstQueuedInput;
@@ -88,20 +89,31 @@ namespace PseudoVR.Client.Network
         /// The target may be inside an inactive panel; it will receive the texture
         /// as soon as the first decoded frame is available.
         /// </summary>
-        public void SetDisplayTargets(RawImage left, RawImage right)
+        public void SetDisplayTargets(RawImage left, RawImage right, bool sourceIsSideBySide)
         {
             _leftRawImage = left;
             _rightRawImage = right;
-            ConfigureDisplayTarget(
-                _leftRawImage,
-                _rightRawImage != null
-                    ? new Rect(0f, 0f, 0.5f, 1f)
-                    : new Rect(0f, 0f, 1f, 1f)
-            );
-            ConfigureDisplayTarget(_rightRawImage, new Rect(0.5f, 0f, 0.5f, 1f));
+            _splitSbsTexture = sourceIsSideBySide && right != null;
+
+            ConfigureDisplayTarget(_leftRawImage, GetLeftUvRect());
+            ConfigureDisplayTarget(_rightRawImage, GetRightUvRect());
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (_texture != null) AssignTextureToDisplays();
 #endif
+        }
+
+        private Rect GetLeftUvRect()
+        {
+            return _splitSbsTexture
+                ? new Rect(0f, 0f, 0.5f, 1f)
+                : new Rect(0f, 0f, 1f, 1f);
+        }
+
+        private Rect GetRightUvRect()
+        {
+            return _splitSbsTexture
+                ? new Rect(0.5f, 0f, 0.5f, 1f)
+                : new Rect(0f, 0f, 1f, 1f);
         }
 
         public void SetTransportConnected(bool connected)
@@ -846,14 +858,12 @@ namespace PseudoVR.Client.Network
             if (_leftRawImage != null)
             {
                 _leftRawImage.texture = _texture;
-                _leftRawImage.uvRect = _rightRawImage != null
-                    ? new Rect(0f, 0f, 0.5f, 1f)
-                    : new Rect(0f, 0f, 1f, 1f);
+                _leftRawImage.uvRect = GetLeftUvRect();
             }
             if (_rightRawImage != null)
             {
                 _rightRawImage.texture = _texture;
-                _rightRawImage.uvRect = new Rect(0.5f, 0f, 0.5f, 1f);
+                _rightRawImage.uvRect = GetRightUvRect();
             }
         }
 
