@@ -36,12 +36,17 @@ namespace PseudoVR.Client.Network
         private byte[] _pps;
         private bool _warnedUnsupportedPlatform;
         private bool _warnedMissingDisplay;
-        private RawImage _rawImage;
+        private RawImage _leftRawImage;
+        private RawImage _rightRawImage;
         private int _diagnosticUnitsSeen;
         private bool _warnedMissingConfiguration;
         private bool _loggedFirstQueuedInput;
         private bool _loggedFirstDecodedImage;
         private bool _warnedInputQueueFull;
+        private readonly List<EncodedSample> _startupSamples = new List<EncodedSample>();
+        private const int MaxStartupSamples = 30;
+        private bool _startedOnIdr;
+        private int _transportConnected;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         private const string MimeType = "video/avc";
@@ -81,37 +86,54 @@ namespace PseudoVR.Client.Network
         /// The target may be inside an inactive panel; it will receive the texture
         /// as soon as the first decoded frame is available.
         /// </summary>
-        public void SetDisplayTarget(RawImage target)
+        public void SetDisplayTargets(RawImage left, RawImage right)
         {
-            _rawImage = target;
-
-            if (_rawImage == null)
-                return;
-
-            _rawImage.raycastTarget = false;
-
+            _leftRawImage = left;
+            _rightRawImage = right;
+            ConfigureDisplayTarget(_leftRawImage, new Rect(0f, 0f, 0.5f, 1f));
+            ConfigureDisplayTarget(_rightRawImage, new Rect(0.5f, 0f, 0.5f, 1f));
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (_texture != null)
-                _rawImage.texture = _texture;
+            if (_texture != null) AssignTextureToDisplays();
 #endif
+        }
+
+        public void SetTransportConnected(bool connected)
+        {
+            System.Threading.Interlocked.Exchange(ref _transportConnected, connected ? 1 : 0);
+        }
+
+        private static void ConfigureDisplayTarget(RawImage target, Rect uvRect)
+        {
+            if (target == null) return;
+            target.raycastTarget = false;
+            target.uvRect = uvRect;
+            target.color = Color.white;
+        }
+
+        private void SetDisplayColor(Color color)
+        {
+            if (_leftRawImage != null) _leftRawImage.color = color;
+            if (_rightRawImage != null) _rightRawImage.color = color;
         }
 
         private void Update()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (!_decoderStarted && (_sps == null || _pps == null))
-            {
+            if (System.Threading.Interlocked.CompareExchange(ref _transportConnected, 0, 0) == 0 &&
+                _samples.IsEmpty)
+                SetDisplayColor(Color.white);
+
+            if (!_startedOnIdr)
                 ProcessSamplesUntilConfiguration();
-                return;
-            }
-
-            int processed = 0;
-
-            while (processed < maxSamplesPerUpdate &&
-                   _samples.TryDequeue(out EncodedSample sample))
+            else
             {
-                processed++;
-                ProcessEncodedSample(sample);
+                int processed = 0;
+                while (processed < maxSamplesPerUpdate &&
+                       _samples.TryDequeue(out EncodedSample sample))
+                {
+                    processed++;
+                    ProcessEncodedSample(sample);
+                }
             }
 
             if (_decoderStarted)
@@ -136,64 +158,92 @@ namespace PseudoVR.Client.Network
         private void ProcessSamplesUntilConfiguration()
         {
             int processed = 0;
-
             while (processed < maxSamplesPerUpdate &&
                    _samples.TryDequeue(out EncodedSample sample))
             {
                 processed++;
-
+                SetDisplayColor(new Color(0.78f, 0.55f, 0f, 1f));
                 List<byte[]> nals = ExtractAnnexBNals(sample.Data);
-
                 _diagnosticUnitsSeen++;
-                if (_diagnosticUnitsSeen <= 12)
-                {
-                    Debug.Log(
-                        $"[VIDEO] Input unit {sample.Id}: {sample.Data.Length} bytes; " +
-                        $"NAL types: {DescribeNalTypes(nals)}"
-                    );
-                }
+
+                if (_diagnosticUnitsSeen <= 20)
+                    Debug.Log($"[VIDEO] Unit {sample.Id}: {sample.Data.Length} bytes; " +
+                              $"prefix={DescribePrefix(sample.Data)}; NAL types={DescribeNalTypes(nals)}");
 
                 if (nals.Count == 0)
                 {
-                    Debug.LogWarning(
-                        $"[VIDEO] Unit {sample.Id} contains no Annex-B NAL units."
-                    );
+                    SetDisplayColor(new Color(120f / 255f, 0f, 0f, 1f));
+                    Debug.LogWarning($"[VIDEO] Unit {sample.Id} has no Annex-B NAL start codes. " +
+                                     $"First bytes: {DescribePrefix(sample.Data)}");
+                    continue;
                 }
 
                 for (int i = 0; i < nals.Count; i++)
                 {
                     int type = GetNalType(nals[i]);
-
-                    if (type == 7)
-                        _sps = nals[i];
-                    else if (type == 8)
-                        _pps = nals[i];
+                    if (type == 7) _sps = nals[i];
+                    else if (type == 8) _pps = nals[i];
                 }
 
-                if (_sps == null || _pps == null)
+                _startupSamples.Add(sample);
+                if (_startupSamples.Count > MaxStartupSamples)
+                    _startupSamples.RemoveAt(0);
+
+                if ((_sps == null || _pps == null) &&
+                    _diagnosticUnitsSeen >= 12 && !_warnedMissingConfiguration)
                 {
-                    if (_diagnosticUnitsSeen >= 12 && !_warnedMissingConfiguration)
-                    {
-                        _warnedMissingConfiguration = true;
-                        Debug.LogWarning(
-                            "[VIDEO] SPS/PPS configuration was not found in the first 12 units."
-                        );
-                    }
+                    _warnedMissingConfiguration = true;
+                    Debug.LogWarning("[VIDEO] SPS/PPS not found in first 12 units; continuing search.");
                 }
 
-                if (_sps != null && _pps != null)
+                if (!_decoderStarted && _sps != null && _pps != null)
                 {
                     if (!StartDecoder())
                     {
+                        SetDisplayColor(new Color(120f / 255f, 0f, 0f, 1f));
                         Debug.LogError("[VIDEO] Could not initialize MediaCodec.");
                         return;
                     }
+                    SetDisplayColor(Color.green);
+                    Debug.Log("[VIDEO] SPS/PPS accepted; waiting for IDR.");
+                }
 
-                    // The sample which supplied SPS/PPS may also contain an IDR.
-                    ProcessNals(sample, nals);
-                    break;
+                if (_decoderStarted)
+                {
+                    int idrIndex = FindFirstIdrSample();
+                    if (idrIndex >= 0)
+                    {
+                        for (int i = idrIndex; i < _startupSamples.Count; i++)
+                            ProcessNals(_startupSamples[i], ExtractAnnexBNals(_startupSamples[i].Data));
+
+                        _startupSamples.Clear();
+                        _startedOnIdr = true;
+                        SetDisplayColor(Color.green);
+                        Debug.Log("[VIDEO] Initial IDR submitted; waiting for decoded output.");
+                        break;
+                    }
                 }
             }
+        }
+
+        private int FindFirstIdrSample()
+        {
+            for (int i = 0; i < _startupSamples.Count; i++)
+            {
+                List<byte[]> nals = ExtractAnnexBNals(_startupSamples[i].Data);
+                for (int n = 0; n < nals.Count; n++)
+                    if (GetNalType(nals[n]) == 5) return i;
+            }
+            return -1;
+        }
+
+        private static string DescribePrefix(byte[] data)
+        {
+            if (data == null || data.Length == 0) return "empty";
+            int count = Math.Min(8, data.Length);
+            string[] values = new string[count];
+            for (int i = 0; i < count; i++) values[i] = data[i].ToString("X2");
+            return string.Join(" ", values);
         }
 
         private void ProcessEncodedSample(EncodedSample sample)
@@ -202,9 +252,9 @@ namespace PseudoVR.Client.Network
 
             if (nals.Count == 0)
             {
-                Debug.LogWarning(
-                    $"[VIDEO] Unit {sample.Id} does not contain Annex-B NAL start codes."
-                );
+                SetDisplayColor(new Color(120f / 255f, 0f, 0f, 1f));
+                Debug.LogWarning($"[VIDEO] Unit {sample.Id} does not contain Annex-B NAL start codes. " +
+                                 $"First bytes: {DescribePrefix(sample.Data)}");
                 return;
             }
 
@@ -461,6 +511,7 @@ namespace PseudoVR.Client.Network
             }
             catch (Exception ex)
             {
+                SetDisplayColor(new Color(120f / 255f, 0f, 0f, 1f));
                 Debug.LogError($"[VIDEO] Failed to queue H.264 input: {ex.Message}");
             }
         }
@@ -614,7 +665,6 @@ namespace PseudoVR.Client.Network
                     {
                         readBuffer?.Dispose();
                         buffer.Dispose();
-                        plane.Dispose();
                     }
                 }
             }
@@ -647,6 +697,8 @@ namespace PseudoVR.Client.Network
 
             _texture.LoadRawTextureData(rgba);
             _texture.Apply(false, false);
+            AssignTextureToDisplays();
+            SetDisplayColor(Color.white);
         }
 
         private static byte[] ConvertYuv420ToRgba(
@@ -709,43 +761,37 @@ namespace PseudoVR.Client.Network
 
         private void EnsureDisplay(int width, int height)
         {
-            if (_texture == null ||
-                _textureWidth != width ||
-                _textureHeight != height)
+            if (_texture == null || _textureWidth != width || _textureHeight != height)
             {
-                if (_texture != null)
-                    Destroy(_texture);
-
-                _texture = new Texture2D(
-                    width,
-                    height,
-                    TextureFormat.RGBA32,
-                    false,
-                    false
-                )
+                if (_texture != null) Destroy(_texture);
+                _texture = new Texture2D(width, height, TextureFormat.RGBA32, false, false)
                 {
                     name = "PseudoVR Decoded Video"
                 };
-
                 _textureWidth = width;
                 _textureHeight = height;
             }
 
-            if (_rawImage != null)
-            {
-                if (_rawImage.texture != _texture)
-                {
-                    _rawImage.texture = _texture;
-                    Debug.Log("[VIDEO] Decoded texture assigned to RawImage.");
-                }
-            }
-            else if (!_warnedMissingDisplay)
+            AssignTextureToDisplays();
+            if (_leftRawImage == null && _rightRawImage == null && !_warnedMissingDisplay)
             {
                 _warnedMissingDisplay = true;
-                Debug.LogWarning(
-                    "[VIDEO] No RawImage target assigned. " +
-                    "Assign the video RawImage in NetworkManager's Inspector."
-                );
+                Debug.LogWarning("[VIDEO] No RawImage targets assigned. Assign left/right SBS targets.");
+            }
+        }
+
+        private void AssignTextureToDisplays()
+        {
+            if (_texture == null) return;
+            if (_leftRawImage != null)
+            {
+                _leftRawImage.texture = _texture;
+                _leftRawImage.uvRect = new Rect(0f, 0f, 0.5f, 1f);
+            }
+            if (_rightRawImage != null)
+            {
+                _rightRawImage.texture = _texture;
+                _rightRawImage.uvRect = new Rect(0.5f, 0f, 0.5f, 1f);
             }
         }
 
@@ -896,8 +942,10 @@ namespace PseudoVR.Client.Network
 #if UNITY_ANDROID && !UNITY_EDITOR
             ReleaseDecoder();
 
-            if (_rawImage != null && _rawImage.texture == _texture)
-                _rawImage.texture = null;
+            if (_leftRawImage != null && _leftRawImage.texture == _texture)
+                _leftRawImage.texture = null;
+            if (_rightRawImage != null && _rightRawImage.texture == _texture)
+                _rightRawImage.texture = null;
 
             if (_texture != null)
             {
