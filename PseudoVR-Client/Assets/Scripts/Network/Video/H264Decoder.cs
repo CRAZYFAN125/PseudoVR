@@ -593,6 +593,7 @@ namespace PseudoVR.Client.Network
                 }
                 catch (Exception ex)
                 {
+                    SetDisplayColor(new Color(120f / 255f, 0f, 0f, 1f));
                     Debug.LogError($"[VIDEO] MediaCodec output error: {ex.Message}");
                     return;
                 }
@@ -650,6 +651,7 @@ namespace PseudoVR.Client.Network
                 }
                 catch (Exception ex)
                 {
+                    SetDisplayColor(new Color(120f / 255f, 0f, 0f, 1f));
                     Debug.LogError($"[VIDEO] Failed to read decoded image: {ex.Message}");
                 }
                 finally
