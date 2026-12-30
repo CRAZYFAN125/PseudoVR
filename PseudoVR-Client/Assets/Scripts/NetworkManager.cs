@@ -23,6 +23,8 @@ public class NetworkManager : MonoBehaviour
     [SerializeField] private H264Decoder videoDecoder;
     [SerializeField] private RawImage videoDisplay;
     [SerializeField] private RawImage videoDisplayRight;
+    [Tooltip("Enable only when the incoming encoded frame already contains left/right SBS views.")]
+    [SerializeField] private bool sourceIsSideBySide = false;
     private VideoPacketReceiver videoPacketReceiver;
     private DiagnosticLogger diagnosticLogger;
 
@@ -54,7 +56,7 @@ public class NetworkManager : MonoBehaviour
         if (videoDecoder == null)
             videoDecoder = gameObject.AddComponent<H264Decoder>();
 
-        videoDecoder.SetDisplayTargets(videoDisplay, videoDisplayRight);
+        videoDecoder.SetDisplayTargets(videoDisplay, videoDisplayRight, sourceIsSideBySide);
         videoDecoder.SetTransportConnected(false);
 
         videoPacketReceiver = new VideoPacketReceiver();
