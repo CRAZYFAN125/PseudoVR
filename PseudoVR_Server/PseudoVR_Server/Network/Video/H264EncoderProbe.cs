@@ -1,6 +1,7 @@
 ﻿
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SharpMediaFoundationInterop;
 using SharpMediaFoundationInterop.Codecs;
 
@@ -13,6 +14,7 @@ namespace PseudoVR_Server.Network.Video
     {
         private const int TargetFps = 30;
         private const int Bitrate = 2_000_000;
+        private static int _diagnosticOutputsLogged;
 
         public static IMediaVideoEncoder CreateEncoder(
             int width,
@@ -180,9 +182,61 @@ namespace PseudoVR_Server.Network.Video
                 );
 
                 outputUnits.Add(encodedData);
+
+                if (_diagnosticOutputsLogged < 20)
+                {
+                    _diagnosticOutputsLogged++;
+                    Console.WriteLine(
+                        $"[ENCODER] Output sample #{_diagnosticOutputsLogged}: " +
+                        $"{bytes} bytes; {DescribeH264Output(encodedData)}"
+                    );
+                }
             }
 
             return outputUnits;
+        }
+
+        private static string DescribeH264Output(byte[] data)
+        {
+            if (data == null || data.Length < 4)
+                return "too short";
+
+            int first = -1;
+            var nalTypes = new List<int>();
+
+            for (int i = 0; i <= data.Length - 4; i++)
+            {
+                int startLength = 0;
+                if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1)
+                    startLength = 3;
+                else if (data[i] == 0 && data[i + 1] == 0 &&
+                         data[i + 2] == 0 && data[i + 3] == 1)
+                    startLength = 4;
+
+                if (startLength == 0)
+                    continue;
+
+                int nalOffset = i + startLength;
+                if (nalOffset >= data.Length)
+                    continue;
+
+                if (first < 0)
+                    first = i;
+
+                int type = data[nalOffset] & 0x1F;
+                if (nalTypes.Count == 0 || nalTypes[nalTypes.Count - 1] != type)
+                    nalTypes.Add(type);
+            }
+
+            string prefix = string.Join(
+                " ",
+                data.Take(Math.Min(8, data.Length)).Select(value => value.ToString("X2"))
+            );
+
+            if (first < 0)
+                return $"no Annex-B start code; prefix={prefix}";
+
+            return $"Annex-B; NAL types={string.Join(",", nalTypes)}; prefix={prefix}";
         }
     }
 }
