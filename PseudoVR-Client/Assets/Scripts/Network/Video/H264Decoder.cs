@@ -48,6 +48,7 @@ namespace PseudoVR.Client.Network
         private bool _startedOnIdr;
         private int _transportConnected;
         private int _packetError;
+        private bool _wasTransportConnected;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         private const string MimeType = "video/avc";
@@ -132,11 +133,18 @@ namespace PseudoVR.Client.Network
         private void Update()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
+            int transportState =
+                System.Threading.Interlocked.CompareExchange(ref _transportConnected, 0, 0);
+
+            if (_wasTransportConnected && transportState == 0)
+                ResetVideoState();
+
+            _wasTransportConnected = transportState != 0;
+
             if (System.Threading.Interlocked.Exchange(ref _packetError, 0) != 0)
                 SetDisplayColor(new Color(120f / 255f, 0f, 0f, 1f));
 
-            if (System.Threading.Interlocked.CompareExchange(ref _transportConnected, 0, 0) == 0 &&
-                _samples.IsEmpty)
+            if (transportState == 0 && _samples.IsEmpty)
                 SetDisplayColor(Color.white);
 
             if (!_startedOnIdr)
@@ -171,6 +179,40 @@ namespace PseudoVR.Client.Network
         }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
+        private void ResetVideoState()
+        {
+            ReleaseDecoder();
+            _sps = null;
+            _pps = null;
+            _startupSamples.Clear();
+            _startedOnIdr = false;
+            _diagnosticUnitsSeen = 0;
+            _warnedMissingConfiguration = false;
+            _loggedFirstQueuedInput = false;
+            _loggedFirstDecodedImage = false;
+            _warnedInputQueueFull = false;
+            _loggedOutputFormat = false;
+
+            while (_samples.TryDequeue(out _))
+            {
+            }
+
+            if (_leftRawImage != null)
+                _leftRawImage.texture = null;
+            if (_rightRawImage != null)
+                _rightRawImage.texture = null;
+
+            if (_texture != null)
+            {
+                Destroy(_texture);
+                _texture = null;
+            }
+
+            _textureWidth = 0;
+            _textureHeight = 0;
+            SetDisplayColor(Color.white);
+        }
+
         private void ProcessSamplesUntilConfiguration()
         {
             int processed = 0;
