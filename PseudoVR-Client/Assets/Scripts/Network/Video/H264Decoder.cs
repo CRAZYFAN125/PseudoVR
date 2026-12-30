@@ -47,6 +47,7 @@ namespace PseudoVR.Client.Network
         private const int MaxStartupSamples = 30;
         private bool _startedOnIdr;
         private int _transportConnected;
+        private int _packetError;
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         private const string MimeType = "video/avc";
@@ -90,7 +91,12 @@ namespace PseudoVR.Client.Network
         {
             _leftRawImage = left;
             _rightRawImage = right;
-            ConfigureDisplayTarget(_leftRawImage, new Rect(0f, 0f, 0.5f, 1f));
+            ConfigureDisplayTarget(
+                _leftRawImage,
+                _rightRawImage != null
+                    ? new Rect(0f, 0f, 0.5f, 1f)
+                    : new Rect(0f, 0f, 1f, 1f)
+            );
             ConfigureDisplayTarget(_rightRawImage, new Rect(0.5f, 0f, 0.5f, 1f));
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (_texture != null) AssignTextureToDisplays();
@@ -100,6 +106,13 @@ namespace PseudoVR.Client.Network
         public void SetTransportConnected(bool connected)
         {
             System.Threading.Interlocked.Exchange(ref _transportConnected, connected ? 1 : 0);
+            if (!connected)
+                System.Threading.Interlocked.Exchange(ref _packetError, 0);
+        }
+
+        public void NotifyInvalidPacket()
+        {
+            System.Threading.Interlocked.Exchange(ref _packetError, 1);
         }
 
         private static void ConfigureDisplayTarget(RawImage target, Rect uvRect)
@@ -119,6 +132,9 @@ namespace PseudoVR.Client.Network
         private void Update()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
+            if (System.Threading.Interlocked.Exchange(ref _packetError, 0) != 0)
+                SetDisplayColor(new Color(120f / 255f, 0f, 0f, 1f));
+
             if (System.Threading.Interlocked.CompareExchange(ref _transportConnected, 0, 0) == 0 &&
                 _samples.IsEmpty)
                 SetDisplayColor(Color.white);
@@ -786,7 +802,9 @@ namespace PseudoVR.Client.Network
             if (_leftRawImage != null)
             {
                 _leftRawImage.texture = _texture;
-                _leftRawImage.uvRect = new Rect(0f, 0f, 0.5f, 1f);
+                _leftRawImage.uvRect = _rightRawImage != null
+                    ? new Rect(0f, 0f, 0.5f, 1f)
+                    : new Rect(0f, 0f, 1f, 1f);
             }
             if (_rightRawImage != null)
             {
