@@ -22,6 +22,7 @@ public class NetworkManager : MonoBehaviour
     [Header("Video")]
     [SerializeField] private H264Decoder videoDecoder;
     [SerializeField] private RawImage videoDisplay;
+    [SerializeField] private RawImage videoDisplayRight;
     private VideoPacketReceiver videoPacketReceiver;
     private DiagnosticLogger diagnosticLogger;
 
@@ -53,7 +54,8 @@ public class NetworkManager : MonoBehaviour
         if (videoDecoder == null)
             videoDecoder = gameObject.AddComponent<H264Decoder>();
 
-        videoDecoder.SetDisplayTarget(videoDisplay);
+        videoDecoder.SetDisplayTargets(videoDisplay, videoDisplayRight);
+        videoDecoder.SetTransportConnected(false);
 
         videoPacketReceiver = new VideoPacketReceiver();
         videoPacketReceiver.FrameCompleted += OnVideoUnitCompleted;
@@ -212,6 +214,7 @@ public class NetworkManager : MonoBehaviour
             Debug.LogError($"[NETWORK] Connection failed: {ex.Message}");
 
             tcpConnected = false;
+            videoDecoder?.SetTransportConnected(false);
 
             udp?.Dispose();
             udp = null;
@@ -255,6 +258,7 @@ public class NetworkManager : MonoBehaviour
 
                     udpHandshake?.TrySetResult(true);
 
+                    videoDecoder?.SetTransportConnected(true);
                     SetStatus("Połączono (TCP + UDP)");
                 }
             };
@@ -311,6 +315,7 @@ public class NetworkManager : MonoBehaviour
     private void OnDisconnected()
     {
         tcpConnected = false;
+        videoDecoder?.SetTransportConnected(false);
 
         udp?.Dispose();
         udp = null;
@@ -327,6 +332,7 @@ public class NetworkManager : MonoBehaviour
 
     private void OnConnectionError(Exception ex)
     {
+        videoDecoder?.SetTransportConnected(false);
         Debug.LogError($"[TCP] Network error: {ex.Message}");
 
         udpHandshake?.TrySetException(ex);
