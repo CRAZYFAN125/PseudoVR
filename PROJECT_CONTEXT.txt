@@ -213,3 +213,5 @@ GENERAL WORKING RULES FOR FUTURE SESSIONS
   * b78e19faaadb929d4e734a094a4091499b183bfe — malformed UDP packet state forwarding.
   * e795b4b3d770ebae6abe7ead5b14bc1d5f62dcb3 — encoder output prefix/NAL diagnostics.
 - These changes have NOT been compiled or tested. Current scene keeps the original single RawImage and therefore displays the full image until a second target is created/assigned.
+
+- Follow-up commit 2dffa49e55a75cdb9ad5bdb4c4a90ebccb47acd0 resets MediaCodec, cached SPS/PPS, startup buffering and the owned Texture2D on a transport disconnect. This prevents a reconnect from reusing stale decoder configuration or leaving an old frame displayed.
