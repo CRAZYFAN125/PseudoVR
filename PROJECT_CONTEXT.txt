@@ -194,3 +194,22 @@ GENERAL WORKING RULES FOR FUTURE SESSIONS
 - Commits: 992d6cf21d43856b8f695d7a53731ca977e45292 and 987a9365280e990aecc062a63a69a4ca7c531f46.
 - NOT compiled or tested on Android yet. The fix is based on the observed JNI signature error; verify with a fresh APK.
 - The earlier warning about SPS/PPS not being found in the first 12 units does not prove a permanent configuration failure: the subsequent StartDecoder JNI calls show that SPS/PPS were found later. Inspect the phone's latest.log NAL-type entries to determine when.
+
+
+5D. H264 STARTUP, SBS TARGETS AND OUTPUT FRAMING DIAGNOSTICS — COMMITTED, AWAITS BUILD/DEVICE TEST
+- H264Decoder startup now buffers up to 30 reassembled H.264 samples while looking for SPS/PPS and an IDR NAL (type 5). It starts MediaCodec after SPS/PPS are available, then submits buffered samples beginning at the first IDR instead of discarding the initial keyframe while waiting for configuration.
+- H264Decoder logs the first 20 samples with byte prefixes and parsed Annex-B NAL types. Units without Annex-B start codes turn the diagnostic display dark red and log their first bytes.
+- Diagnostic RawImage states: white = no active UDP transport / no data; amber = complete sample received and being inspected; dark red = invalid/rejected data or decoder error; green = SPS/PPS accepted and waiting for IDR/decoded output; decoded video replaces the color and is displayed normally.
+- NetworkManager reports malformed/rejected PVR1 packets to H264Decoder through a thread-safe flag; Unity UI changes remain on the main thread.
+- H264Decoder now supports two optional RawImage targets sharing one decoded Texture2D. If both are assigned, left uses UV rect (0,0,0.5,1) and right uses (0.5,0,0.5,1), i.e. displays the two halves of an incoming SBS texture. If only the existing single target is assigned, it displays the full texture. The current SampleScene still has only one RawImage assigned; create a second RawImage and assign it to NetworkManager.videoDisplayRight to activate SBS splitting.
+- The same texture is assigned to both targets; the decoder does not decode two independent images. This assumes the incoming encoded image already contains SBS left/right views. A normal mono desktop capture will not become stereoscopic merely by splitting it.
+- Fixed duplicate disposal of Android Image.Plane Java wrappers in H264Decoder.RenderDecodedImage (plane wrappers are now disposed once in the outer cleanup).
+- H264EncoderProbe logs the first 20 Media Foundation output samples with their first bytes and detected Annex-B NAL types. This is diagnostic only; it does not yet prove that each ProcessOutput result is one complete H.264 access unit.
+- Server still sends each output sample returned by ProcessOutput as a separately identified PVR1 logical unit; SendVideoFrameAsync fragments that unit into UDP datagrams, and VideoPacketReceiver reassembles it. Do not equate one UDP datagram with one video frame. Verify ProcessOutput access-unit semantics from the new output diagnostics before changing server grouping or timestamps.
+- Commits on feature/android-h264-decoder:
+  * 084de81a2aca681b25502d125a7b27aa318ea123 — H264 startup buffering and SBS diagnostics.
+  * aab04d494f8984bdfedb69557874988ed8636e19 — invalid packet state and single-target fallback.
+  * 4e557004222d29cc29f2daece8b61ef6250afd22 — NetworkManager transport status and dual RawImage fields.
+  * b78e19faaadb929d4e734a094a4091499b183bfe — malformed UDP packet state forwarding.
+  * e795b4b3d770ebae6abe7ead5b14bc1d5f62dcb3 — encoder output prefix/NAL diagnostics.
+- These changes have NOT been compiled or tested. Current scene keeps the original single RawImage and therefore displays the full image until a second target is created/assigned.
